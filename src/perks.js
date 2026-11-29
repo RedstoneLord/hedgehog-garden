@@ -47,7 +47,7 @@ const byTier = [
 ];
 export const PERKS = Object.fromEntries(byTier.flatMap((entries, i) => entries.map(([id, name, desc, icon, effects]) =>
   [id, { name, desc, icon, tier: PERK_TIERS[i].id, effects }])));
-const multipliers = new Set(['speed','rest','harvest','endurance','haul','drive','buy','research','wear','craft','service','mine','repair','training']);
+const multipliers = new Set(['speed','rest','harvest','endurance','haul','drive','research','wear','craft','service','mine','repair','training']);
 export function perkEffect(worker, key, fallback = 0) {
   const values = workerPerks(worker).map(id => PERKS[id]?.effects[key]).filter(value => value !== undefined);
   if (!values.length) return fallback;
@@ -116,18 +116,13 @@ const jobNotes = {
   refuel: [['driver'], value => `+${value} ед. топлива при заправке трактора.`],
   training: [['training'], value => `На ${percent(1 - value)}% меньше времени на тренировку.`],
 };
-const extraNotesForUnique = {
-  orchardEye: ['carry'],
-  roadCaptain: ['refuel'],
-  steadyCurrent: ['repair','fuelCarry'],
-};
 export function perkDescription(id, jobs) {
   const perk = PERKS[id];
   if (!perk) return '';
-  const keys = perk.tier === 'unique' ? extraNotesForUnique[id] ?? [] : Object.keys(perk.effects);
-  const notes = keys.flatMap(key => {
+  if (perk.tier === 'unique') return perk.desc;
+  const notes = Object.entries(perk.effects).flatMap(([key,value]) => {
     const note = jobNotes[key];
-    return note?.[0].some(role => jobs.has(role)) ? [note[1](perk.effects[key])] : [];
+    return Number.isFinite(value) && note?.[0].some(role => jobs.has(role)) ? [note[1](value)] : [];
   });
   return [perk.desc, ...notes].join(' ');
 }

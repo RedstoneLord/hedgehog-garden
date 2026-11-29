@@ -3,7 +3,15 @@ import { test } from 'node:test';
 import { act, newGame, workplaces } from '../src/game.js';
 import { recommendJobs } from '../src/job-fit.js';
 import { DEFAULT_STATS } from '../src/orchard.js';
-import { perkDescription } from '../src/perks.js';
+import { PERKS, perkDescription } from '../src/perks.js';
+
+test('unique perk descriptions contain only their defined effects at every progression stage', () => {
+  const unlocked = new Set(['maker','porter','restock','driver','operator','miner','researcher']);
+  for (const [id,perk] of Object.entries(PERKS).filter(([,perk]) => perk.tier === 'unique')) {
+    assert.equal(perkDescription(id,unlocked),perk.desc);
+    assert.doesNotMatch(perkDescription(id,unlocked),/NaN|undefined/);
+  }
+});
 
 test('recommendations and perk descriptions follow available workplaces, without guessing future jobs', () => {
   const worker = { stats:{...DEFAULT_STATS, handling:9, endurance:9}, perk:'steady' };

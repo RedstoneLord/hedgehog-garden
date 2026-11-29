@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { act, advance, importGame, newGame, orchardPlots, plotBounds, workerWorkplace } from '../src/game.js';
-import { adjustStock, advanceIndustry, COAL_SITES, GOODS, homeStock, housingCapacity, nearestHome, PRODUCTION_PRICE, RECIPES, stockCount } from '../src/industry.js';
+import { act, advance, importGame, newGame, orchardPlots, plotBounds, workerWorkplace, workplaces } from '../src/game.js';
+import { adjustStock, advanceIndustry, COAL_SITES, GOODS, homeStock, housingCapacity, JAR_PRICE, nearestHome, PRODUCTION_PRICE, RECIPES, stockCount } from '../src/industry.js';
 import { canServe, marketSite, orderLines } from '../src/trade.js';
 import { findRoute } from '../src/routes.js';
 import { soilRate } from '../src/siting.js';
@@ -22,6 +22,45 @@ function ready() {
 }
 
 const build = (state, kind, point) => act(state, 'buildIndustry', { kind, point });
+
+test('old jar-buying assignments and presets become transport jobs at the same workshop', () => {
+  const state = build(act(ready(),'unlockProduction'),'workshop',workshop);
+  const [worker] = state.workers;
+  const [shop] = state.industry.workshops;
+  const savedJob = {id:worker.id,place:shop.id,role:'buyer'};
+  Object.assign(worker,{siteId:shop.id,workRole:'buyer',pendingAssignment:{...savedJob}});
+  state.crews = [{name:'Закупка',members:[savedJob]}];
+  const restored = importGame(JSON.stringify(state));
+  const [porter] = restored.workers;
+  assert.equal(workerWorkplace(porter),shop.id);
+  assert.equal(porter.workRole,'porter');
+  assert.equal(porter.pendingAssignment.role,'porter');
+  assert.equal(restored.crews[0].members[0].role,'porter');
+  assert.deepEqual(workplaces(restored).find(place => place.id === shop.id).roles,['maker','porter']);
+  assert.equal(act(restored,'assignRole',savedJob),restored);
+});
+
+test('a staffed workshop and an automated factory purchase jars for the selected recipe', () => {
+  const state = build(act(ready(),'unlockProduction'),'workshop',workshop);
+  const [shop] = state.industry.workshops;
+  Object.assign(shop,{level:2,recipe:'jam'});
+  const [worker] = state.workers;
+  Object.assign(worker,{...workshop,siteId:shop.id,workRole:'maker'});
+  const factory = structuredClone(state);
+  factory.industry.workshops[0].level = 3;
+  Object.assign(factory.workers[0],{siteId:null,workRole:'auto'});
+  const jarBudget = RECIPES.jam.needs.jars * 6;
+  for (let estate of [state,factory]) {
+    const coins = estate.trade.coins;
+    estate = advance(estate,100);
+    assert.equal(stockCount(estate,'jars'),jarBudget);
+    assert.equal(estate.trade.coins,coins-jarBudget*JAR_PRICE);
+    estate = advance(estate,100);
+    assert.equal(estate.trade.coins,coins-jarBudget*JAR_PRICE);
+  }
+  shop.automatic = false;
+  assert.equal(stockCount(advance(state,100),'jars'),0);
+});
 
 test('production costs 10,000 coins and multiple workshops keep independent recipes', () => {
   const before = ready();

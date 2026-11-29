@@ -1422,7 +1422,13 @@ function readGame(raw, legacy) {
       if (!validIndustry(state.industry) || !validEstateStock(state) || !validScientist(state.scientist) || !validResearch(state.research) || !validExploration(state)
         || state.research && state.scientist?.stage !== 'complete') return null;
       if (!migrateLogistics(state)) return null;
+      const workshopsById = new Set(state.industry.workshops.map(shop => shop.id));
       for (const worker of [...state.workers,state.recruitOffer,...(state.lodge?.waiting ?? []).map(entry => entry.worker)].filter(Boolean)) {
+        if (worker.workRole === 'buyer') {
+          worker.workRole = workshopsById.has(worker.siteId) ? 'porter' : 'auto';
+          if (worker.workRole === 'auto') worker.siteId = null;
+        }
+        if (worker.pendingAssignment?.role === 'buyer') worker.pendingAssignment.role = 'porter';
         if (worker.perk === 'sharpBuyer') worker.perk = null;
         if (worker.perks?.includes('sharpBuyer')) worker.perks = worker.perks.filter(id => id !== 'sharpBuyer');
         if (worker.pendingPerks?.includes('sharpBuyer')) worker.pendingPerks = worker.pendingPerks.filter(id => id !== 'sharpBuyer');
@@ -1430,7 +1436,10 @@ function readGame(raw, legacy) {
       if (state.perkReveals?.some(item => item.perk === 'sharpBuyer')) state.perkReveals = state.perkReveals.filter(item => item.perk !== 'sharpBuyer');
       if (state.crews !== undefined && (!Array.isArray(state.crews) || !state.crews.every(crew => hedgehogName(crew?.name)
         && Array.isArray(crew.members) && crew.members.every(member => typeof member?.id === 'string'
-          && typeof member.place === 'string' && Object.hasOwn(WORK_ROLES, member.role))))) return null;
+          && typeof member.place === 'string' && (member.role === 'buyer' || Object.hasOwn(WORK_ROLES, member.role)))))) return null;
+      for (const crew of state.crews ?? []) for (const member of crew.members) {
+        if (member.role === 'buyer') member.role = 'porter';
+      }
       if (state.workers.some(worker => worker.industryCargo && (!Object.hasOwn(GOODS, worker.industryCargo.item)
         || !Number.isSafeInteger(worker.industryCargo.amount) || worker.industryCargo.amount <= 0))) return null;
       const offer = state.recruitOffer;

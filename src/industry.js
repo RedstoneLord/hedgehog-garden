@@ -73,7 +73,7 @@ export const RECIPES = {
 };
 export const recipeUnlocked = (state, key) => Object.hasOwn(RECIPES,key) &&
   (!RECIPES[key].research || hasResearch(state,RECIPES[key].research)) && (key !== 'biofuel' || hasResearch(state,'biofuel'));
-export const INDUSTRY_ROLES = ['maker', 'buyer', 'miner', 'driver', 'porter', 'courier', 'researcher', 'operator'];
+export const INDUSTRY_ROLES = ['maker', 'miner', 'driver', 'porter', 'courier', 'researcher', 'operator'];
 export const FREIGHT_WORKPLACE = 'freight-network';
 const buildingGroups = { workshop: 'workshops', mine: 'mines', house: 'houses', warehouse: 'warehouses', tractor: 'tractors' };
 
@@ -181,7 +181,7 @@ export function industryWorkplaces(state) {
   const sites = industryStations(state).filter(site => !isStockSite(site)).map((site) => ({
     ...site, industryId: site.id, icon: BUILDINGS[site.kind].icon,
     label: `${industryStationName(site)} ${site.number}`,
-    roles: site.riverMill ? ['porter'] : site.kind === 'workshop' ? ['maker', 'buyer', 'porter']
+    roles: site.riverMill ? ['porter'] : site.kind === 'workshop' ? ['maker', 'porter']
       : site.kind === 'mine' ? ['miner', 'porter'] : ['driver'],
   }));
   if (state.industry.unlocked) sites.push({ id:FREIGHT_WORKPLACE, industryId:FREIGHT_WORKPLACE, label:'Доставка по хозяйству', icon:'crate', roles:['courier'] });
@@ -386,7 +386,7 @@ export const industryActions = {
     state.trade.coins -= 680;
     shop.riverMill = true;
     shop.recipe = 'flour';
-    for (const worker of state.workers.filter(worker => worker.siteId === id && ['maker','buyer'].includes(worker.workRole))) worker.workRole = 'porter';
+    for (const worker of state.workers.filter(worker => worker.siteId === id && worker.workRole === 'maker')) worker.workRole = 'porter';
     return true;
   },
   craft(state, { id, key }) {
@@ -875,14 +875,13 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       shop.batch = null;
     }
     const maker = available('maker', shop.id);
-    const buyer = maker ?? available('buyer', shop.id);
     const jarsNeeded = RECIPES[shop.recipe].needs.jars ?? 0;
-    const jarsToBuy = jarsNeeded * 6 - stockCount(state,'jars') - budget(state,shop,'jars');
-    if (buyer && shop.automatic !== false && jarsNeeded && jarsToBuy >= jarsNeeded * 3
-      && state.trade.coins >= jarsToBuy * JAR_PRICE) {
-      const home = nearestHome(state, shop);
-      state.trade.coins -= jarsToBuy * JAR_PRICE;
-      adjustStock(state, 'jars', jarsToBuy, home);
+    if (jarsNeeded && shop.automatic !== false && (maker || shop.level === 3)) {
+      const jarsToBuy = jarsNeeded * 6 - stockCount(state,'jars') - budget(state,shop,'jars');
+      if (jarsToBuy >= jarsNeeded * 3 && state.trade.coins >= jarsToBuy * JAR_PRICE) {
+        state.trade.coins -= jarsToBuy * JAR_PRICE;
+        adjustStock(state, 'jars', jarsToBuy, nearestHome(state,shop));
+      }
     }
     const porter = available('porter', shop.id);
     if (porter) movePorter(state, shop, porter, seconds, walk);

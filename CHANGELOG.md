@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0.1 — Rich Experience
+
+- Removed the dedicated jar-buying job. Staffed workshops and automated factories order jars for their selected recipes. Existing buyers and saved assignments become workshop transport jobs.
+- Fixed invalid bonus values in unique perk descriptions.
+
+See the [0.8.0.1 release notes](versions/0.8.0.1/RELEASE.md).
+
 ## 0.8.0 — Rich Experience
 
 - Added landmark expeditions after 15 sales, with an extended river and colder mountain terrain.

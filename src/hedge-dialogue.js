@@ -48,7 +48,6 @@ const lines = {
   restock: ['Этот груз ждут в лавке.', 'Всё на месте, можно нести.', 'Надеюсь, к открытию успею.', 'Поставлю ящик рядом с прилавком.'],
   vendor: ['Добрый день! Чем угостить?', 'Минуточку, уже собираю заказ.', 'Есть ещё место на прилавке.', 'Спасибо, заходите ещё!'],
   maker: ['Ещё минутка, и партия готова.', 'Главное, всё отмерить как следует.', 'Проверю, как там следующая партия.', 'Дело спорится, когда всё под лапой.'],
-  buyer: ['Надо проверить, сколько осталось банок.', 'Банки лучше нести осторожно.', 'Хорошо бы пополнить запас тары.'],
   miner: ['Вот здесь виднеется уголь.', 'Ещё удар, и кусок отойдёт.', 'После смены придётся отмывать лапы.', 'В шахте хорошо слышно каждый удар.'],
   porter: ['Главное, ничего не перепутать.', 'Следующий груз уже ждёт.', 'У этого ящика свой адрес.', 'Донесу и вернусь за остальным.'],
   driver: ['Поворот пройду потише.', 'Груз на месте, едем!', 'Надеюсь, на пути сухо.', 'Хорошо, что здесь проложили дорогу.'],
@@ -70,7 +69,7 @@ function activity(state, worker) {
   if (state.industry.tractors.some(tractor => tractor.trip?.driverId === worker.id)) return 'driver';
   if (state.industry.workshops.some(shop => shop.batch?.workerId === worker.id)) return 'maker';
   if (state.industry.mines.some(mine => mine.minerId === worker.id && mine.mineAt)) return 'miner';
-  if (worker.workRole === 'operator' || worker.workRole === 'buyer' || worker.workRole === 'researcher') return worker.workRole;
+  if (worker.workRole === 'operator' || worker.workRole === 'researcher') return worker.workRole;
   return 'idle';
 }
 
