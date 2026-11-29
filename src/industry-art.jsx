@@ -38,6 +38,24 @@ export function WheatArt({ ripe, dry, point }) {
 export function IndustryArt({ site, driver, operator }) {
   if (site.kind === 'house') return <HouseArt/>;
   if (site.kind === 'warehouse') return <StorageArt/>;
+  if (site.riverMill) return <svg viewBox="0 0 68 53" shapeRendering="crispEdges" aria-hidden="true">
+    <path fill="#384d42" opacity=".5" d="M3 44h60v6H3z"/>
+    <path fill="#533f39" d="M4 46V17h5v-6h6V6h26v5h6v6h5v29z"/>
+    <path fill="#c29a68" d="M9 21h37v24H9z"/>
+    <path fill="#996644" d="M9 26h37v2H9zm0 7h37v2H9zm0 7h37v2H9z"/>
+    <path fill="#715b58" d="M3 15h7V9h7V5h24v5h8v5h5v7H3z"/>
+    <path fill="#a28372" d="M8 15h7V9h7V6h18v4H24v5h-9v4H8z"/>
+    <path fill="#493b32" d="M13 25h10v9H13zm16 4h10v17H29z"/>
+    <path fill="#a9c8bc" d="M15 27h6v5h-6z"/>
+    <path fill="#7ea9aa" d="M39 47h27v3H39zm14 4h12v2H53z"/>
+    <g className={site.batch ? 'mill-wheel turning' : 'mill-wheel'}>
+      <path fill="#493832" d="M49 24h10v2h4v4h3v10h-3v4h-4v2H49v-2h-4v-4h-3V30h3v-4h4z"/>
+      <path fill="#a97146" d="M50 27h8v2h4v4h1v4h-1v4h-4v2h-8v-2h-4v-4h-1v-4h1v-4h4z"/>
+      <path fill="#503d37" d="M49 30h10v10H49z"/>
+      <path fill="#d5a366" d="M52 27h4v16h-4zM46 33h16v4H46z"/>
+      <path fill="#64544f" d="M52 33h4v4h-4z"/>
+    </g>
+  </svg>;
   if (site.kind === 'mine') return <div className={`mine-scene${site.mineAt ? ' mining' : ''}`}>
     <MountainArt mine/>
     {site.mineAt && operator && <HedgeSprite hedge={operator} className="mining-hedge"/>}

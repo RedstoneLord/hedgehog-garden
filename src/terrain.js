@@ -4,7 +4,7 @@ export const PIXEL = 6;
 export const TERRAIN_SIZE = { width: WORLD.width / PIXEL, height: WORLD.height / PIXEL };
 export const AMBIENT_FRAMES = 5;
 
-const river = [
+export const RIVER_CHANNEL = [
   [4030, -2630], [3730, -2240], [3800, -1880], [3620, -1320], [3520, -940], [3370, -470], [3260, -80], [3150, 230], [3210, 430], [3280, 620], [3200, 860], [3020, 1060],
   [2835, 1210], [2745, 1380], [2675, 1560], [2740, 1740], [2960, 1870],
   [3140, 2090], [3165, 2290], [3375, 2450], [3660, 2630], [3800, 3030], [3900, 3430], [4120, 3990],
@@ -40,6 +40,7 @@ export function regionAt(x, y) {
 const bridge = { x: 2707, y: 1479, length: 76, width: 29 };
 const crossingLength = Math.hypot(180, 49);
 const crossingDirection = { x: 180 / crossingLength, y: -49 / crossingLength };
+export const RIVER_BRIDGE = { ...bridge, angle:Math.atan2(crossingDirection.y,crossingDirection.x)*180/Math.PI };
 
 function toSegments(path) {
   return path.slice(1).map(([x, y], i) => {
@@ -49,7 +50,7 @@ function toSegments(path) {
     return { x: startX, y: startY, dx, dy, inverse: 1 / (dx * dx + dy * dy), minX: Math.min(x, startX), maxX: Math.max(x, startX), minY: Math.min(y, startY), maxY: Math.max(y, startY) };
   });
 }
-const waterSegments = toSegments(river);
+const waterSegments = toSegments(RIVER_CHANNEL);
 const roadSegments = TRADE_ROADS.flatMap(toSegments);
 
 function nearby(x, y, segments, limit) {

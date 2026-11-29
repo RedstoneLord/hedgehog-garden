@@ -1,14 +1,15 @@
 # Changelog
 
-## 0.8.0 — Rich Experience (development preview)
+## 0.8.0 — Rich Experience
 
 - Added landmark expeditions after 15 sales, with an extended river and colder mountain terrain.
-- Added new crops and expedition loot, research recipes, a lab workbench, and limited researched offline production.
-- Added estate-wide delivery, driving-time fuel costs, larger tractor loads, concurrent basket trips, and a sortable worker activity board.
-- Updated unique perks, market stocking and service, farm and hiring price curves, workshop purchasing, and existing save import.
+- Added six expedition crops, new recipes and research projects, a lab workbench, and limited researched offline production.
+- Added warehouse loading bays, root cellars and roadside depots, a water-powered mill, greenhouse upgrades, and road surveying.
+- Added estate-wide courier priorities, larger tractor loads, driving-time fuel use, refuelling from workshops, concurrent basket trips, and a sortable worker activity board.
+- Reworked unique perks, market stocking and service, farm and workshop prices, and experienced estates' recruitment curve. Portable saves now detect accidental changes and still accept prior versions.
 - Added Эндрю Джеффри Фредерикс, new hedgehog names, and a rotation of 23 rare map events.
 
-See the [0.8.0 development notes](versions/0.8.0/RELEASE.md).
+See the [0.8.0 release notes](versions/0.8.0/RELEASE.md).
 
 ## 0.7.2.4
 

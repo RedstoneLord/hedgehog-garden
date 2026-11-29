@@ -38,12 +38,23 @@
 @keyframes chimney-smoke { 0% { opacity: .85; } 100% { opacity: 0; transform: translate(4px, -7px); } }
 .plant-preview.industry-ghost { width: 130px; z-index: 6500; }
 .built-roads { position: absolute; pointer-events: none; overflow: visible; }
-.built-roads :is(.road-edge,.road-fill,.road-grain) { stroke-linecap: square; }
-.built-roads .road-edge { stroke: #8f8757; stroke-width: 42; }
-.built-roads .road-fill { stroke: #bd9e6c; stroke-width: 30; }
+.built-roads :is(.road-edge,.road-fill,.road-grain) { fill:none; stroke-linecap:square; stroke-linejoin:bevel; }
+.built-roads .road-edge { stroke:#93845c; stroke-width:39; }
+.built-roads .road-fill { stroke:#b5a071; stroke-width:29; }
 .paved-road .road-edge { stroke: #777263; }
 .paved-road .road-fill { stroke: #a79e88; }
 .built-roads .road-preview { stroke: #e4cc88; stroke-width: 17; stroke-dasharray: 20 12; }
+.built-roads .road-preview.invalid { stroke:#da8070; }
+.road-survey-preview { position:absolute; z-index:15000; pointer-events:none; padding:4px 7px; min-width:max-content; border:2px solid #d5ae76; background:#352938; color:#ffe3aa; font-size:18px; transform:translate(-50%,-130%); }
+.road-survey-preview .glyph { width:21px; height:21px; vertical-align:middle; }
+.orchard-bound.glazed-farm { border-color:#76a597; box-shadow:inset 0 0 0 3px #bed2a2a0,0 0 0 2px #4c7063; background:repeating-linear-gradient(132deg,#a2d3c32b 0 4px,#afd5ad55 4px 10px,#b0c59922 10px 112px); }
+.warehouse-upgrades { display:grid; gap:7px; margin-block:8px; }
+.warehouse-upgrades section { padding:8px; background:#332d3a; border:1px solid #896b58; }
+.warehouse-upgrades p { margin:0 0 5px; }
+.mill-wheel { transform-origin:54px 35px; }
+.mill-wheel.turning { animation:mill-wheel 4s steps(20,end) infinite; }
+@keyframes mill-wheel { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .mill-wheel.turning { animation:none; } }
 .placement-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .placement-overlay canvas { position: absolute; display:block; image-rendering:auto; }
 .farm-placement.allowed { border-color: var(--condition); background: color-mix(in srgb, var(--condition) 28%, transparent); }

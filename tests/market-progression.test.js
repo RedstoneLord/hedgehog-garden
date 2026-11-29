@@ -56,6 +56,23 @@ test('competition matches the placement score and lowers actual customer frequen
   assert.ok(withNeighbor.trade.stalls[0].spawnAt > original.trade.stalls[0].spawnAt);
 });
 
+test('a stocked stall attracts traffic faster only while an available vendor is on site', () => {
+  const baseline = tradingGarden();
+  const stall = baseline.trade.stalls[0];
+  stall.stock.apples = 160;
+  baseline.time = stall.spawnAt;
+  const staffed = structuredClone(baseline);
+  Object.assign(staffed.workers[0],{x:stall.x,y:stall.y,stallId:stall.id,workRole:'vendor'});
+  const distant = structuredClone(staffed);
+  distant.workers[0].x += 450;
+  const wait = state => {
+    const next = advance(state,100);
+    return next.trade.stalls[0].spawnAt-next.time;
+  };
+  assert.equal(wait(staffed),wait(baseline)*.4);
+  assert.equal(wait(distant),wait(baseline));
+});
+
 test('the quest checklist follows market milestones and opens production without requiring a farm', () => {
   let state = tradingGarden();
   assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['market-upgrades']);

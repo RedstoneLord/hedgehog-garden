@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppleTree, BasketArt, Glyph, HedgeSprite } from './art.jsx';
-import { expeditionAvailable, hasDiscovery, LANDMARKS } from './expeditions.js';
+import { AppleTree, BasketArt, Glyph, HedgeSprite, HouseArt } from './art.jsx';
+import { DISCOVERY_USE, expeditionAvailable, hasDiscovery, LANDMARKS } from './expeditions.js';
 import { GOODS, stockCount } from './industry.js';
 import { EXPEDITION_CROPS } from './orchard.js';
 import { researchUnlocked } from './commission.js';
 import { hasResearch } from './research.js';
 import { GameSelect } from './game-select.jsx';
 import { IndustryArt } from './industry-art.jsx';
+import { CustomerSprite } from './trade-art.jsx';
+import { RIVER_BRIDGE, RIVER_CHANNEL, WORLD } from './terrain.js';
 import './expeditions.css';
 
 const stone = '#666975', edge = '#3a3b48', timber = '#674e49', glow = '#f2c783';
@@ -42,8 +44,35 @@ export function LandmarkArt({ kind }) {
   </svg>;
 }
 
+export function DryRiverBed() {
+  const river = RIVER_CHANNEL.map(point => point.join(',')).join(' ');
+  const {x,y,length,width,angle} = RIVER_BRIDGE;
+  return <g mask="url(#dry-bridge-mask)">
+    <defs>
+      <mask id="dry-bridge-mask" maskUnits="userSpaceOnUse" x={WORLD.x} y={WORLD.y} width={WORLD.width} height={WORLD.height}>
+        <rect x={WORLD.x} y={WORLD.y} width={WORLD.width} height={WORLD.height} fill="#fff"/>
+        <rect x={x-length-4} y={y-width-3} width={length*2+8} height={width*2+6} fill="#000" transform={`rotate(${angle} ${x} ${y})`}/>
+      </mask>
+      <pattern id="river-silt" width="87" height="66" patternUnits="userSpaceOnUse">
+        <path fill="#a78d64" d="M5 5h16v5H5zM58 40h27v4H58zM44 19h7v7h-7zM24 52h12v3H24z"/>
+        <path fill="#675b49" d="M11 42h13v3H11zM66 8h8v4h-8zM50 56h16v4H50z"/>
+      </pattern>
+    </defs>
+    <polyline points={river} fill="none" stroke="#635744" strokeWidth="90" strokeLinejoin="round"/>
+    <polyline points={river} fill="none" stroke="#8d7655" strokeWidth="72" strokeLinejoin="round"/>
+    <polyline points={river} fill="none" stroke="url(#river-silt)" strokeWidth="77" strokeLinejoin="round"/>
+  </g>;
+}
+
 export function SightingArt({ event, worker }) {
-  if (event.id === 'basket') return <span className="stray-basket-track"><span className="stray-basket"><BasketArt/></span></span>;
+  if (event.id === 'basket') return <span className="stray-basket-track">
+    <svg viewBox="0 0 140 100" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="#716b49" fillRule="evenodd" d="M43 2h54v8h16v8h13v13h8v40h-8v11h-13v9H96v7H42v-7H24v-9H13V71H5V31h8V18h11v-8h19zm10 22v7H39v11h-9v16h9v11h14v7h34v-7h14V58h9V42h-9V31H87v-7z"/>
+      <path fill="#af9466" fillRule="evenodd" d="M45 6h50v9h15v8h12v12h7v33h-7v10h-12v9H95v7H44v-7H27v-9H17V68H9V35h8V23h10v-8h18zm4 14v7H35v11h-9v24h9v11h14v7h42v-7h14V62h9V38h-9V27H91v-7z"/>
+      <path fill="#d7b883" d="M51 10h20v4H51zM19 43h4v15h-4zM112 26h6v7h-6zM89 83h15v4H89zM49 85h11v4H49z"/>
+    </svg>
+    <span className="stray-basket"><BasketArt/></span>
+  </span>;
   if (event.id === 'giant') return <span className="sleeping-giant"><HedgeSprite hedge={{ quills:2, skin:0, hat:null, left:true }} sleeping/><i>zZ</i></span>;
   if (event.id === 'sinkhole') return <svg className="sinkhole-art" viewBox="0 0 65 30" shapeRendering="crispEdges" aria-hidden="true">
     <path fill="#665345" d="M1 12h5V8h10V3h27v4h12v4h7v12h-9v4H17v-3H7v-4H1z"/>
@@ -53,7 +82,7 @@ export function SightingArt({ event, worker }) {
   if (event.id === 'arrows' || event.id === 'lanterns') return <span className={`sighting-trail ${event.id}`}>
     {[0,1,2].map(index => <i key={index} style={{'--index':index}}>{event.mark}</i>)}
   </span>;
-  if (event.id === 'shadow' && worker) return <span className="sighting-shadow"><HedgeSprite hedge={worker} walking/></span>;
+  if (event.id === 'shadow' && worker) return <span className="sighting-shadow"><HedgeSprite hedge={{...worker,left:event.left}} walking={event.walking}/></span>;
   if (event.id === 'snails') return <span className="numbered-snails">
     {[0,1,2,3].map(index => <span key={index} className="numbered-snail" style={{'--index':index}}>
       <i>{(event.roll * (index+3) + index*17) % 100}</i>
@@ -71,11 +100,10 @@ export function SightingArt({ event, worker }) {
     <path fill="#233235a1" d="M0 10h7V7h13V4h3V1h3v3h4v3h10v3h6v4H33v2h-5v5h-5v-5h-7v-2H0z"/>
   </svg>;
   if (event.id === 'thieves') return <span className="apple-thieves">
-    {[0,1,2].map(index => <span key={index} style={{'--index':index}}><HedgeSprite hedge={{ quills:index,skin:0,hat:'leaf' }} walking/><Glyph name="apple"/></span>)}
+    {['traveler','porter','trader'].map((look,index) => <span key={look} style={{'--index':index}}><CustomerSprite look={look} walking/><Glyph name="apple"/></span>)}
   </span>;
-  if (event.id === 'dryRiver') return <span className="dry-river-art"/>;
   if (event.id === 'tournament') return <LandmarkArt kind="camp"/>;
-  if (event.id === 'circle') return <span className="forest-circle">{[0,1,2,3,4].map(index =>
+  if (event.id === 'circle') return <span className="forest-circle">{event.collected ? null : [0,1,2,3,4].map(index =>
     <span key={index} style={{'--index':index}}><HedgeSprite hedge={{quills:1,skin:0,hat:'leaf'}}/></span>)}</span>;
   if (event.id === 'walker') return <span className="wandering-tree"><AppleTree fruit={1} point={event}/><i/><i/></span>;
   if (event.id === 'parade') return <span className="hedge-parade">{Array.from({length:13},(_,index) =>
@@ -86,9 +114,10 @@ export function SightingArt({ event, worker }) {
     <path fill="#8f5658" d="M5 18h15v11h-4v6H8v-6H5z"/>
     <path fill="#e1b26a" d="M8 10h10v8H8zM5 8h16v3H5zm5-5h7v6h-7z"/>
   </svg>;
-  if (event.id === 'picnicBasket') return event.collected ? <HedgeSprite hedge={{quills:0,skin:0}}/> : <BasketArt/>;
-  if (event.id === 'train') return event.collected ? null : <span className="meadow-train"><i/><i/><i/><i/></span>;
-  if (event.id === 'cottage') return <span className="spare-cottage"><LandmarkArt kind="ruin"/></span>;
+  if (event.id === 'picnicBasket') return event.collected ? <span className="sighting-keepsake" aria-label="Портрет Картошки"><HedgeSprite hedge={{quills:0,skin:0,hat:'leaf'}}/></span> : <BasketArt/>;
+  if (event.id === 'train') return event.collected ? null : event.age < 8500 ? <span className="meadow-train"><i/><i/><i/><i/></span>
+    : <span className="sighting-keepsake"><Glyph name="gold"/></span>;
+  if (event.id === 'cottage') return <span className="spare-cottage"><HouseArt/><span className="cottage-window"><AppleTree fruit={2} point={event}/><HedgeSprite hedge={{quills:1,skin:0}}/></span></span>;
   if (event.id === 'reverseRain') return <span className="reverse-rain">{[0,1,2,3,4,5].map(index =>
     <i key={index} style={{'--index':index}}/>)}</span>;
   return null;
@@ -126,7 +155,8 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
   const report = data?.reports[id];
   const order = data?.orders[id];
   const elapsed = trip?.until ? Math.max(0,Math.ceil((trip.until - state.time) / 1000)) : 0;
-  const open = !site.event || data?.sighting?.id === site.event;
+  const open = !site.event || data?.sighting?.id === site.event && data.sighting.until > state.time;
+  const windowLeft = site.event && open && Math.ceil((data.sighting.until-state.time)/1000);
   const supplies = Object.entries(site.provisions);
   const ready = party.length === site.crew && party.every(workerId => expeditionAvailable(state.workers.find(worker => worker.id === workerId)))
     && supplies.every(([item, amount]) => stockCount(state,item) >= amount);
@@ -148,7 +178,8 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
         <p>{trip.ids.map(workerId => state.workers.find(worker => worker.id === workerId)?.name).join(', ')}</p>
       </div>}
       {!trip && open && <>
-        <p>{site.minutes} мин в одну сторону · Ёжиков в отряде {site.crew}</p>
+        <p>Туда {site.minutes} мин · Обратно {Math.min(5,Math.max(1,site.minutes/4))} мин · Ёжиков в отряде {site.crew}</p>
+        {windowLeft > 0 && <p className="sighting-window">След виден ещё {Math.floor(windowLeft/60)}:{String(windowLeft%60).padStart(2,'0')} · Чем раньше вылазка, тем выше шанс находки</p>}
         <div className="expedition-supplies">{supplies.map(([item, amount]) =>
           <span className={stockCount(state,item) < amount ? 'shortage' : ''} key={item}><Glyph name={GOODS[item].icon}/>{GOODS[item].label} {stockCount(state,item)}/{amount}</span>)}</div>
         <fieldset className="expedition-party"><legend>Кто пойдёт</legend>{state.workers.map(worker => {
@@ -171,9 +202,10 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
           {report.seed && <span><Glyph name="seed"/>{EXPEDITION_CROPS[report.seed].seed} +2</span>}
         </div>}
       </div>}
-      {hasDiscovery(state,id) && <p className="expedition-discovery"><Glyph name="gold"/>
-        {site.specimen && !researchUnlocked(state) ? 'Неизвестная находка' : site.find}
-      </p>}
+      {hasDiscovery(state,id) && <div className="expedition-discovery"><Glyph name="gold"/><div>
+        <strong>{site.specimen && !researchUnlocked(state) ? 'Неизвестная находка' : site.find}</strong>
+        <p>{site.specimen && !researchUnlocked(state) ? 'Отряд бережно хранит её.' : DISCOVERY_USE[id]}</p>
+      </div></div>}
       {hasResearch(state,'routineTrips') && !site.event && report && <div className="expedition-report">
         <strong>Повторные вылазки</strong>
         {order ? <><p>Группа выходит по расписанию, когда хватает припасов.</p>

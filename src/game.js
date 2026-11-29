@@ -13,9 +13,9 @@ import {
   stageFruit, START_ORCHARD, takeReady, VARIETIES, WORK_ROLES,
 } from './orchard.js';
 
-import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions } from './trade.js';
+import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
 
-import { adjustStock, advanceIndustry, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, migrateLogistics, nearestHome, newIndustry, returnWorkerFreight, validIndustry } from './industry.js';
+import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, returnWorkerFreight, validIndustry } from './industry.js';
 import { soilRate } from './siting.js';
 import { RECEIPT_DURATION, recordReceipt, restoreReceipts } from './resource-receipts.js';
 import { advanceExpeditions, expeditionActions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
@@ -91,10 +91,10 @@ export const UPGRADES = {
   trailSatchels: { name: 'Дорожные сумы', desc: 'Снабженцы несут на 16 товаров больше за рейс.', cost: 148, icon: 'crate', requires: 'tradeCrates', gate: 'market' },
   packingLine: { name: 'Поточная линия', desc: 'Все рецепты готовятся на 25% быстрее.', cost: 310, icon: 'table', requires: 'largerBatches', gate: 'production' },
   coalKiln: { name: 'Горячая печь', desc: 'Переработка угля в топливо занимает на треть меньше времени.', cost: 275, icon: 'fuel', requires: 'efficientFuel', gate: 'production' },
-  roadFreight: { name: 'Вместительный прицеп', desc: 'Трактор везёт до 64 товаров или четырёх корзин за рейс.', cost: 350, icon: 'fastBasket', requires: 'tractorGears', gate: 'production' },
+  roadFreight: { name: 'Вместительный прицеп', desc: 'Базовая вместимость трактора вырастает до 132 товаров или пяти корзин за рейс.', cost: 350, icon: 'fastBasket', requires: 'tractorGears', gate: 'production' },
   heritageOrchard: { name: 'Сад у моста', desc: 'Деревья первого сада дают ещё три яблока.', cost: 185, icon: 'apple', requires: 'orchardStewards' },
   firstFarm: { name: 'Первые грядки', desc: 'Первый ягодник даёт ещё четыре ягоды с куста.', cost: 285, icon: 'berry', requires: 'farmHarvest', gate: 'farm' },
-  freightHub: { name: 'Грузовой двор', desc: 'Трактор перевозит ещё 16 единиц товара за рейс.', cost: 475, icon: 'crate', requires: 'roadFreight', gate: 'production' },
+  freightHub: { name: 'Грузовой двор', desc: 'Трактор перевозит ещё 24 единицы товара за рейс.', cost: 475, icon: 'crate', requires: 'roadFreight', gate: 'production' },
   trustedStall: { name: 'Лавка с именем', desc: 'Заказы приносят ещё на 6% больше монет.', cost: 315, icon: 'market', requires: 'marketLedger', gate: 'market' },
   orchardTeams: { name: 'Отлаженная смена', desc: 'Ёжики восстанавливаются ещё на 15% быстрее.', cost: 265, icon: 'bed', requires: 'shiftPlanning' },
   furnaceCrew: { name: 'Бригада у печи', desc: 'Партии на производстве готовятся на 15% быстрее.', cost: 430, icon: 'fuel', requires: 'packingLine', gate: 'production' },
@@ -258,7 +258,7 @@ function basketSpeed(state, worker) {
   const aura = state.jobs.some(job => job.kind === 'delivery' && job.phase === 'haul' && state.workers.some(peer =>
     peer !== worker && job.workers.includes(peer.id) && distance(peer,worker) <= 115 && workerPerks(peer).includes('bridgekeeper')));
   return speed(state,worker) * Math.min(.98,.645 + worker.stats.strength * .032) * (state.upgrades.includes('paving') ? 1.22 : 1)
-    * Math.max(aura ? 1.3 : 1,perkEffect(worker,'haul',1));
+    * Math.max(aura ? 1.3 : 1,perkEffect(worker,'haul',1)) * loadingBayBonus(state,worker);
 }
 
 function upgradeDiscovered(state, gate) {
@@ -481,6 +481,7 @@ function collectFlower(state, id, worker) {
   if (!state.flowers.some(flower => flower.id === id)) return false;
   state.flowers = state.flowers.filter(flower => flower.id !== id);
   uniqueWork(state,worker,'scout');
+  recordWork(state,worker,'flowers',1);
   state.boostUntil = state.time + flowerDuration(state) + (workerPerks(worker).includes('woodlandSense') ? 60_000 : 0);
   state.flowerAt = state.time + BALANCE.flowerCooldown + Math.floor(random(state) * BALANCE.flowerJitter);
   notice(state, worker ? `${worker.name} нашёл цветок бодрости. Ёжики ускорились.` : 'Цветок бодрости: ёжики ускорились.', 'flower');
@@ -799,7 +800,7 @@ const actions = {
     });
     const noFuel = state.industry.tractors.some(tractor => !tractor.trip) && !(state.industry.stock.fuel > 0);
     const message = crowded ? 'Грядки и сады посажены слишком тесно. Перенеси один участок подальше. При переносе зелёная подсветка покажет землю для быстрого роста.'
-      : state.workers.length + reservedHousing(state) >= housingCapacity(state) ? 'Все места у дома заняты. Новый дом даст ещё пять мест. У каждого дома свой запас, а в «Хозяйстве» видно, где что лежит.'
+      : state.workers.length + reservedHousing(state) >= housingCapacity(state) ? `Все места у дома заняты. Новый дом даст ещё ${extraHouseCapacity(state)} мест. У каждого дома свой запас, а в «Хозяйстве» видно, где что лежит.`
         : noFuel ? 'Тракторы ждут топлива. Назначь ёжика в угольную шахту или добудь уголь и отнеси готовое топливо на склад.'
           : waitingOrder ? 'В лавке ждёт заказ. В сводке хозяйства видно, чего не хватает и какие грузы уже в пути.'
             : state.industry.unlocked ? 'Поставь мастерскую рядом с дорогой и назначь ёжика. Пшеница идёт в муку, а для варенья пригодятся банки со склада.'
@@ -1237,17 +1238,20 @@ export function advance(state, elapsed) {
   const plots = orchardPlots(next);
   const rates = new Map(next.orchards.map((orchard, index) => [orchard.id, soilRate(plots[index], plots)]));
   const growthOrchards = new Map(next.orchards.map(orchard => [orchard.id, orchard]));
+  const dryUntil = riverDry(state) ? state.exploration.sighting.until : state.time;
   for (const tree of next.trees) {
     if (tree.fruit) continue;
-    if (isFieldCrop(tree.variety) && riverDry(next)) {
-      if (tree.readyAt !== null) tree.readyAt += elapsed;
-      continue;
+    const dry = isFieldCrop(tree.variety) ? Math.min(elapsed,dryUntil - state.time) : 0;
+    if (dry) {
+      if (tree.readyAt !== null && tree.readyAt > state.time) tree.readyAt += dry;
+      if (dry === elapsed) continue;
     }
     if (isFieldCrop(tree.variety) && tree.readyAt === null
       && growthOrchards.get(tree.orchardId).sprinklers.some(sprinkler => distance(sprinkler, tree) <= SPRINKLER_RADIUS)) startCropGrowth(next, tree);
-    if (tree.readyAt !== null && tree.readyAt > state.time) tree.readyAt += elapsed * (1 - rates.get(tree.orchardId));
+    if (tree.readyAt !== null && tree.readyAt > state.time) tree.readyAt += (elapsed-dry) * (1 - rates.get(tree.orchardId));
     if (tree.readyAt !== null && tree.readyAt <= next.time) tree.fruit = treeYield(next, tree.variety, growthOrchards.get(tree.orchardId));
   }
+  waterByPerk(next);
   advanceScientist(next);
   advanceCustomers(next, elapsed / 1000, random);
   moveJobs(next, elapsed / 1000);

@@ -55,7 +55,7 @@ export const PROJECTS = {
   fieldKitchen: ['Полевая кухня','industry',2,['irrigation'],12,725,{potatoes:16,carrots:14,flour:28},'Открывает картофельные пайки и овощное рагу.'],
   rootPreserves: ['Запасы на зиму','industry',3,['fieldKitchen'],19,1100,{beets:24,jars:12,potatoes:34},'Открывает рецепт маринованной свёклы.'],
   orchardDrinks: ['Садовые напитки','industry',3,['fieldKitchen'],16,950,{pears:20,apples:150},'Открывает рецепт грушевого компота.'],
-  wetlandCrops: ['Болотные культуры','agricultural',4,['rootBeds'],23,1550,{marshBerries:26,mushrooms:16},'Открывает рецепт варенья из болотных ягод.'],
+  wetlandCrops: ['Болотные культуры','agricultural',4,['rootBeds'],23,1550,{marshBerries:26,mushrooms:16},'По гербарию открывает варенье. Болотные ягоды у реки растут на 30% быстрее по времени.'],
   farmGlass: ['Фермерская теплица','agricultural',4,['rootBeds'],24,1750,{beets:30,flour:55,carrots:32},'По схеме из оранжереи открывает ускоряющую рост теплицу для фермы.'],
   expandedBeds: ['Спальные ниши','workforce',3,['training'],18,1200,{potatoes:28,provisions:45},'В каждом доме появляются два дополнительных места.'],
   rowHousing: ['Крепкие антресоли','workforce',4,['expandedBeds'],24,2200,{potatoRations:30,flour:95,carrots:40},'В дополнительных домах появляется ещё по два места.'],
@@ -124,7 +124,7 @@ export function researchBuildSite(state, kind, point) {
 export function researchBlocked(state, key) {
   const project = PROJECTS[key];
   if (!researchUnlocked(state) || !project || hasResearch(state,key) || key === 'biofuel' && !state.industry.workshops.length
-    || key === 'farmGlass' && !hasDiscovery(state,'greenhouse')) return true;
+    || key === 'farmGlass' && !hasDiscovery(state,'greenhouse') || key === 'wetlandCrops' && !hasDiscovery(state,'marsh')) return true;
   return !project[3].every(id => hasResearch(state,id)) || (state.research?.rp ?? 0) < researchPointCost(state,key)
     || state.trade.coins < project[5] || Object.entries(project[6]).some(([item, qty]) => stockCount(state,item) < qty);
 }
@@ -418,14 +418,16 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     if (operator && site.kind === 'generator' && site.broken) {
       site.repair = (site.repair ?? 0) + seconds * skilledWorkRate(operator,'handling',.016);
       if (site.repair >= (state.upgrades.includes('maintainerKit') ? 9 : 10) * perkEffect(operator,'repair',1) && researchActions.repairGenerator(state,{id:site.id})) {
-        site.repair = 0; earned?.(operator,'operator');
+        site.repair = 0;
+        recordWork(state,operator,'repairs',1);
+        earned?.(operator,'operator');
       }
     } else if (site.kind === 'lab' && operator && site.power) {
       site.assistantProject = null;
       if (workerPerks(operator).includes('brightSpark')) {
         if (!operator.assistantProject || hasResearch(state,operator.assistantProject)) {
           const options = Object.keys(PROJECTS).filter(key => !hasResearch(state,key) && PROJECTS[key][3].every(prior => hasResearch(state,prior))
-            && (key !== 'farmGlass' || hasDiscovery(state,'greenhouse')));
+            && (key !== 'farmGlass' || hasDiscovery(state,'greenhouse')) && (key !== 'wetlandCrops' || hasDiscovery(state,'marsh')));
           operator.assistantProject = options.length ? options[pick(state,options.length)] : null;
           operator.assistantWork = 0;
         }

@@ -9,7 +9,7 @@ import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurch
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
-import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, nearestHome, PRODUCED_GOODS, stockCount } from './industry.js';
+import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome, PRODUCED_GOODS, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
@@ -23,9 +23,16 @@ const farmPriceGrowth = 2;
 export const BERRY_OFFER_DELAY = 7 * 60_000;
 const firstVisitorDelay = 14_000;
 const visitorIntervals = { high: 30_000, medium: 42_000, low: 55_000 };
+const activeVendor = (state,stall) => state.workers.find(worker => worker.stallId === stall.id && worker.workRole === 'vendor'
+  && !worker.expeditionId && !worker.pendingAssignment && !worker.retirePending && worker.sleepUntil === null
+  && worker.stamina > 0 && distance(worker,stall) <= 100);
+const stockedCounter = stall => stall.stock.apples >= 10 || stall.stock.berries >= 10
+  || PRODUCED_GOODS.some(key => stall.stock[key] >= 8);
 function visitorWait(state, stall) {
   const { base, competition } = marketDemand(state, stall, stall.road, stall.id);
-  return visitorIntervals[trafficLevel(base)] / (competition * (1 + stall.levels.sign * .22));
+  const queue = stall.customers.filter(customer => customer.phase !== 'leave').length;
+  const steadyService = queue <= 2 && stockedCounter(stall) && activeVendor(state,stall);
+  return visitorIntervals[trafficLevel(base)] * (steadyService ? .4 : 1) / (competition * (1 + stall.levels.sign * .22));
 }
 const visitorStride = 145;
 const ordinaryVisitors = Object.keys(CUSTOMERS).filter(id => !CUSTOMERS[id].unique && !CUSTOMERS[id].regular);
@@ -267,7 +274,8 @@ export function advanceCustomers(state, seconds, random) {
       return true;
     });
     const active = stall.customers.filter(customer => customer.phase !== 'leave').length;
-    if (state.time >= stall.spawnAt && active < queueCapacity(stall,state)) {
+    const extraApproach = queueSize < 2 && stockedCounter(stall) && (activeVendor(state,stall)?.stats.handling ?? 0) >= 7 ? 1 : 0;
+    if (state.time >= stall.spawnAt && active < queueCapacity(stall,state) + extraApproach) {
       spawnCustomer(state,stall,random);
       stall.traffic = trafficLevel(marketDemand(state, stall, stall.road, stall.id).score);
       const returning = state.upgrades.includes('returningGuests') && state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor');
@@ -437,8 +445,22 @@ export function waterSource(point) {
 export function startCropGrowth(state, tree) {
   const farm = berryBounds(state, tree.orchardId);
   const duration = tree.variety === 'berry' ? (farm.rich ? 18000 : 14000) : VARIETIES[tree.variety].regrowth;
+  const wetland = tree.variety === 'marshBerry' && hasResearch(state,'wetlandCrops') && riverDistance(tree) < 420;
   tree.readyAt = state.time + duration * (1 - globalUpgradeBonus(state, 'greenhouse'))
-    * (state.upgrades.includes('farmWater') ? .8 : 1) * (farm?.glazed ? .78 : 1);
+    * (state.upgrades.includes('farmWater') ? .8 : 1) * (farm?.glazed ? .78 : 1) * (wetland ? .7 : 1);
+}
+export function waterByPerk(state) {
+  if (riverDry(state)) return;
+  for (const worker of state.workers) {
+    if (!worker.orchardId || worker.expeditionId || worker.stayAt || worker.train || worker.pairing || worker.retirePending
+      || worker.sleepUntil !== null || worker.stamina <= 0 || (worker.rainCheckAt ?? 0) > state.time
+      || !workerPerks(worker).includes('rainmaker')) continue;
+    const nearby = state.trees.filter(tree => tree.orchardId === worker.orchardId && isFieldCrop(tree.variety)
+      && !tree.fruit && tree.readyAt === null && distance(tree,worker) <= 145);
+    nearby.sort((a,b) => distance(a,worker) - distance(b,worker)).slice(0,6).forEach(tree => startCropGrowth(state,tree));
+    recordWork(state,worker,'watered',Math.min(6,nearby.length));
+    worker.rainCheckAt = state.time + (nearby.length ? 6000 : 500);
+  }
 }
 function waterPlants(state, target, amount) {
   if (riverDry(state)) return 0;
@@ -746,7 +768,8 @@ export function moveTradeJob(state, job, worker, stride, seconds, house, roads =
   const walk = target => {
     if (!job.route || job.route.x !== target.x || job.route.y !== target.y) job.route = plan(target);
     // A changed destination clears the job on a failed path so no worker stays pinned.
-    return !job.route ? null : followRoute(worker,job.route,stride,seconds,roads);
+    const loaded = job.cargo || job.kind === 'forage' && job.phase === 'return';
+    return !job.route ? null : followRoute(worker,job.route,stride * (loaded ? loadingBayBonus(state,worker) : 1),seconds,roads);
   };
   if (job.kind === 'forage') {
     if (job.phase === 'toPatch') {
@@ -785,8 +808,9 @@ export function moveTradeJob(state, job, worker, stride, seconds, house, roads =
     }
     const arrived = walk(target);
     if (arrived !== true) return arrived === null;
-    waterPlants(state,target,workerPerks(worker).includes('rainmaker') ? 6 : (state.trade.largeCan ? 5 : 3) + perkEffect(worker,'extraWater'));
-    uniqueWork(state,worker,'water');
+    const watered = waterPlants(state,target,workerPerks(worker).includes('rainmaker') ? 6 : (state.trade.largeCan ? 5 : 3) + perkEffect(worker,'extraWater'));
+    recordWork(state,worker,'watered',watered);
+    if (watered) uniqueWork(state,worker,'water');
     return true;
   }
   if (job.scientist) {

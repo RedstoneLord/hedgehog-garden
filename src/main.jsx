@@ -8,7 +8,7 @@ import {
 } from './game.js';
 import { initialCamera } from './camera.js';
 import { usePanorama } from './panorama.jsx';
-import { FOREST_CLEARING, terrainKind } from './terrain.js';
+import { FOREST_CLEARING, PIXEL, terrainKind } from './terrain.js';
 import { UpgradeTree } from './screens.jsx';
 import { HedgeProfile, HedgeProfileHeader } from './hedge-profile.jsx';
 import { Tooltip, TooltipProvider } from './tooltip.jsx';
@@ -18,7 +18,7 @@ import { distance } from './routes.js';
 import { farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
 import { BerryBushArt, CustomerSprite, MarketStallArt } from './trade-art.jsx';
 import { MarketScreen } from './market-screen.jsx';
-import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStations, resumeOfflineIndustry } from './industry.js';
+import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStationName, industryStations, resumeOfflineIndustry, roadPlan } from './industry.js';
 import { IndustryArt, MountainArt, WheatArt } from './industry-art.jsx';
 import { IndustryScreen } from './industry-screen.jsx';
 import { marketDemand, soilRate } from './siting.js';
@@ -39,7 +39,7 @@ import { GardenGoalCue, GardenGoalsScreen } from './garden-goals-screen.jsx';
 import { beginnerTask, STOCK_LESSON } from './tutorial.js';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { expeditionSites, expeditionStock, EXPEDITION_SALES, hasDiscovery, relicSite, riverDry, sightingInfo } from './expeditions.js';
-import { ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen } from './expedition-screen.jsx';
+import { DryRiverBed, ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen } from './expedition-screen.jsx';
 import { CropArt } from './item-art.jsx';
 import { encodeSave } from './save-format.js';
 import { GameSelect } from './game-select.jsx';
@@ -51,6 +51,27 @@ import './tutorial.css';
 const number = new Intl.NumberFormat('ru-RU');
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const xy = ({ x, y }) => ({ left: x, top: y });
+function roadPixelPath({from,to}) {
+  const deltaX = to.x - from.x;
+  const deltaY = to.y - from.y;
+  const steps = Math.ceil(Math.max(Math.abs(deltaX),Math.abs(deltaY)) / PIXEL);
+  const pixel = value => Math.round(value / PIXEL) * PIXEL;
+  let path = `M ${pixel(from.x)} ${pixel(from.y)}`;
+  for (let step = 1; step <= steps; step++) path += ` H ${pixel(from.x + deltaX * step / steps)} V ${pixel(from.y + deltaY * step / steps)}`;
+  return path;
+}
+const BuiltRoads = memo(function BuiltRoads({ roads }) {
+  return roads.map(road => {
+    const path = roadPixelPath(road);
+    return <g key={road.id} className={road.level === 2 ? 'paved-road' : 'new-road'}>
+      <path className="road-edge" d={path}/><path className="road-fill" d={path}/><path className="road-grain" d={path}/>
+    </g>;
+  });
+}, (before, after) => before.roads.length === after.roads.length && before.roads.every((road,index) => {
+  const next = after.roads[index];
+  return road.id === next.id && road.level === next.level && road.from.x === next.from.x && road.from.y === next.from.y
+    && road.to.x === next.to.x && road.to.y === next.to.y;
+}));
 const rect = ({ x, y, width, height }) => ({ left: x, top: y, width, height });
 const icon = (type, text) => <><Glyph name={type}/>{text && <span>{text}</span>}</>;
 const DEBUG_FAST_FORWARD = false; // Enable for local testing at 6× simulation speed.
@@ -140,7 +161,7 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   if (kind === 'industry') {
     const site = item.site;
     const driver = state.workers.find(worker => worker.id === site.trip?.driverId);
-    const label = site.level === 3 ? 'Фабрика' : BUILDINGS[site.kind].label;
+    const label = industryStationName(site);
     const operator = state.workers.find(worker => worker.id === (site.batch?.workerId ?? site.minerId)
       && distance(worker, site) < 28);
     return <button type="button" className={`map-item industry-item industry-${site.kind}`} style={base} data-tutorial-highlight={guided || undefined}
@@ -329,7 +350,10 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   const activeSighting = state.exploration?.sighting;
   const shadowTarget = state.workers.find(worker => worker.id === activeSighting?.workerId);
   const event = activeSighting && { ...sightingInfo[activeSighting.id], ...activeSighting,
-    ...(shadowTarget ? { x:shadowTarget.x + (shadowTarget.left ? 67 : -67), y:shadowTarget.y + 12 } : {}) };
+    age:state.time-(activeSighting.start ?? state.time) };
+  const activeScene = event && event.id !== 'dryRiver' && onScreen(event);
+  const clickableScene = activeScene && !event.collected && (['basket','tournament','picnicBasket','circle'].includes(event.id)
+    || event.id === 'train' && event.age >= 8500);
   const mushroomSpot = { x:1810, y:2305 };
   const plants = state.trees.filter(onScreen);
   const apples = plants.filter(tree => !isFieldCrop(tree.variety));
@@ -389,6 +413,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   const color = conditionColor(rating);
   const placingSprinkler = mode === 'sprinkler';
   const valid = ghost && (planting ? canPlant(state, hover, variety) : placingSprinkler ? canPlaceSprinkler(state, hover, orchardId, sprinklerId) : canMoveBasket(state, hover, orchardId));
+  const roadDraft = roadStart && hover ? roadPlan(state,roadStart,hover) : null;
   return <div {...panorama.surface} className={`map-viewport${mode ? ' placing' : ''}${mode === 'clear' ? ' clearing' : ''}`} role="region" aria-label="Панорама сада"
       onClickCapture={event => {
         if (mode !== 'assign' || panorama.dragged(event) || !event.detail || event.target.closest('.orchard-bound > button')) return;
@@ -399,31 +424,31 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
       <div className={`map-world${reveal ? ' reveal-camera' : ''}`} style={{ ...panorama.scene, '--receipt-scale': 1 / panorama.zoom }}>
         <WorldBackdrop/>
         <svg className="built-roads" width={WORLD.width} height={WORLD.height} style={xy(WORLD)} viewBox={`${WORLD.x} ${WORLD.y} ${WORLD.width} ${WORLD.height}`} aria-hidden="true" shapeRendering="crispEdges">
+          {riverDry(state) && <DryRiverBed/>}
           <defs>
             <pattern id="road-speckles" width="30" height="24" patternUnits="userSpaceOnUse">
               <path d="M2 3h7v3H2zM16 17h5v3h-5zM25 8h4v4h-4z" fill="#e0c494" opacity=".48"/>
               <path d="M9 12h8v3H9zM3 20h4v2H3zM24 1h4v2h-4z" fill="#6f5d45" opacity=".38"/>
             </pattern>
           </defs>
-          {state.industry.roads.map(road => <g key={road.id} className={road.level === 2 ? 'paved-road' : 'new-road'}>
-            <line className="road-edge" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
-            <line className="road-fill" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
-            <line className="road-grain" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
-          </g>)}
+          <BuiltRoads roads={state.industry.roads}/>
           {researchSites(state).length > 0 && powerNetworks(state).flatMap(net => net.links.map(([from,to]) =>
             <line key={from.id + to.id} className="research-wire" x1={from.x} y1={from.y - 25} x2={to.x} y2={to.y - 25}/>))}
           {gridPlan?.links.map(site => <line key={site.id} className="research-preview-wire" x1={site.x} y1={site.y - 25} x2={hover.x} y2={hover.y - 25}/>)}
           {ghost && ['pole','generator','battery','wheel','turbine','pump','sign','square','shelter','lamp','lab'].includes(researchBuilding) &&
             <circle className="research-range" cx={hover.x} cy={hover.y} r={researchBuilding === 'pump' ? hasResearch(state,'wideSpray') ? 215 : 155 : ['sign','square','lamp'].includes(researchBuilding) ? 265 : researchBuilding === 'shelter' ? 230 : gridPlan?.coverage ?? 290}/>}
-          {roadStart && hover && <line className="road-preview" x1={roadStart.x} y1={roadStart.y} x2={hover.x} y2={hover.y}/>}
+          {roadDraft && <line className={`road-preview${roadDraft.problem ? ' invalid' : ''}`} x1={roadStart.x} y1={roadStart.y} x2={hover.x} y2={hover.y}/>}
         </svg>
+        {roadDraft && hasDiscovery(state,'survey') && <span className="road-survey-preview" style={xy(hover)}>
+          {roadDraft.problem ?? <>{Math.round(roadDraft.length)} шагов · <Glyph name="coin"/> {roadDraft.cost}</>}
+        </span>}
         {tradePlacement && <PlacementOverlay state={state} mode={mode} plots={placementPlots} gardens={activePlots}
           movingPlot={previousPlot} movingStall={movingStall} rivals={marketPreview?.rivals}/>}
         {state.orchards.map(orchard => {
           const bounds = plotBounds(state, orchard.id);
           const soil = soilRate(bounds, activePlots);
           const targeted = mode === 'assign' || planting || orchard.id === orchardId;
-          return <div key={orchard.id} className={`orchard-bound${targeted ? ' orchard-target' : ''}${isBerryOrchard(orchard.id) ? ' berry-plot' : ''}`} style={rect(bounds)}>
+          return <div key={orchard.id} className={`orchard-bound${targeted ? ' orchard-target' : ''}${isBerryOrchard(orchard.id) ? ' berry-plot' : ''}${bounds.glazed ? ' glazed-farm' : ''}`} style={rect(bounds)}>
             {state.upgrades.includes('roots') && <OrchardFence {...bounds}/>}
             {orchard.trailLevel > 0 && <OrchardPavers {...bounds} level={orchard.trailLevel}/>}
             {state.unlocked && (!mode || mode === 'assign') ? <button type="button" aria-pressed={mode !== 'assign' && orchard.id === orchardId}
@@ -447,12 +472,12 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         {plantTarget && <div className="tutorial-plant-target" style={xy(plantTarget)} aria-hidden="true"><Glyph name="seed"/></div>}
         {onScreen(PICNIC_SPOT) && <PicnicScene/>}
         {state.exploration?.relic && onScreen(state.exploration.relic) && <div className="map-item landmark-item" style={xy(state.exploration.relic)}>
-          <LandmarkArt kind="relic"/><span className="basket-label">Статуя ёжичьего божества</span>
+          <LandmarkArt kind="relic"/><span className="basket-label">Статуя ёжичьего божества · сон −20%</span>
         </div>}
         {ghost && mode === 'relic' && <div className={`plant-preview industry-ghost${relicSite(state,hover) ? ' allowed' : ''}`} style={xy(hover)}>
           <LandmarkArt kind="relic"/>
         </div>}
-        {event && onScreen(event) && (['basket','tournament','picnicBasket','train'].includes(event.id) && !event.collected ? <button type="button"
+        {activeScene && (clickableScene ? <button type="button"
           className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y }}
           aria-label={event.id === 'basket' ? 'Поймать корзинку' : event.title} onClick={mouse => guard(onSighting)(mouse,event.id)}><SightingArt event={event}/></button>
           : <div className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y - 1, pointerEvents:'none' }} aria-label={event.title}>
@@ -978,6 +1003,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
       const fields = { kind: kind ?? building, point, from: roadStart, to: point };
       if (act(state, action, fields) === state) {
         setError(building === 'mine' ? 'Выбери свободное угольное месторождение в северных горах.'
+          : building === 'road' && hasDiscovery(state,'survey') ? roadPlan(state,roadStart,point).problem ?? 'Выбери другой отрезок дороги.'
           : building === 'road' || building === 'pave' ? 'Выбери свободный отрезок дороги. Проверь длину и запас монет.'
             : 'Здесь нельзя строить. Проверь свободное место и запас монет.');
         return;

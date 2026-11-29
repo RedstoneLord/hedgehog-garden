@@ -23,11 +23,10 @@
 .numbered-snail i { font-style:normal; }
 .walking-apples > span .glyph { width:24px; height:24px; animation:sighting-sleep .65s steps(2,end) infinite; }
 .apple-thieves > span { width:46px; animation-duration:4s; }
-.apple-thieves .hedge-sprite { width:100%; }
+.apple-thieves .map-customer-art { width:100%; }
 .apple-thieves .glyph { position:absolute; top:0; left:13px; }
 .phantom-prints i { position:absolute; top:calc(24px + 7px * var(--index)); left:calc(20px * var(--index)); height:8px; width:5px; background:#575749; box-shadow:7px -5px #575749; animation:print-show .8s calc(.5s * var(--index)) both; }
 .bird-shadow { width:148px; animation:bird-glide 9s linear infinite; }
-.dry-river-art { width:220px; height:55px; background:repeating-linear-gradient(0deg,#75624c 0 8px,#927b55 8px 15px); transform:rotate(-25deg); opacity:.9; }
 .forest-circle { display:block; width:140px; height:100px; border:5px dotted #b9a186; border-radius:48%; position:relative; }
 .forest-circle > span { position:absolute; top:38%; left:38%; width:28px; transform:rotate(calc(var(--index) * 72deg)) translateY(-46px) rotate(calc(var(--index) * -72deg)); filter:brightness(.57); }
 .wandering-tree,.riderless-tractor { display:block; width:100px; position:relative; animation:procession 6s steps(24,end) infinite; }
@@ -36,17 +35,22 @@
 .hedge-parade { display:flex; width:320px; animation:procession 9s steps(28,end) infinite; }
 .hedge-parade > span { width:30px; transform:translateY(calc(3px * var(--index))); }
 .sighting-scarecrow { width:46px; }
-.meadow-train { display:flex; align-items:flex-end; gap:4px; animation:bird-glide 7s linear infinite; }
+.meadow-train { display:flex; align-items:flex-end; gap:4px; animation:bird-glide 7s linear both; }
 .meadow-train i { display:block; width:38px; height:21px; background:#785047; border:4px solid #362e3b; box-shadow:0 8px #4a3a48,inset 0 4px #c1a484; }
 .meadow-train i:first-child { height:30px; background:#9a6050; }
-.spare-cottage { display:block; width:115px; filter:drop-shadow(3px 0 10px #fde4a65c); animation:sighting-glow 12s alternate infinite; }
+.spare-cottage { display:block; position:relative; width:115px; filter:drop-shadow(3px 0 10px #fde4a65c); animation:sighting-glow 12s alternate infinite; }
+.cottage-window { display:flex; overflow:hidden; align-items:flex-end; position:absolute; width:38%; height:28%; left:31%; top:42%; background:#c8bc84; border:3px solid #593e3a; }
+.cottage-window svg { width:65%; }
+.cottage-window svg + svg { width:40%; margin-left:-12%; }
+.sighting-keepsake { display:block; width:48px; margin:auto; padding:4px; background:#70504b; border:3px solid #d6ab68; }
 .reverse-rain { display:block; position:relative; width:108px; height:77px; border-top:8px solid #a8c3c2; }
 .reverse-rain i { width:4px; height:7px; background:#8fc7d9; position:absolute; bottom:0; left:calc(10px + 15px * var(--index)); animation:rain-rise 1.5s calc(-.16s * var(--index)) infinite; }
 @keyframes rain-rise { to { transform:translateY(-66px); opacity:0; } }
 @keyframes print-show { from { opacity:0; } to { opacity:.78; } }
 @keyframes bird-glide { from { transform:translate(-190px,-70px); opacity:0; } 45% { opacity:.85; } to { transform:translate(190px,95px); opacity:0; } }
 @keyframes procession { from { transform:translateX(-45px); } to { transform:translateX(45px); } }
-.stray-basket-track { display:block; width:126px; height:90px; border:10px solid #b39a6e; border-radius:45%; box-shadow:0 0 0 3px #7f7650,inset 0 0 0 3px #7f7650; }
+.stray-basket-track { display:block; position:relative; width:140px; height:100px; }
+.stray-basket-track > svg { display:block; width:100%; }
 .stray-basket { position:absolute; left:55px; top:38px; width:36px; animation:stray-basket-lap 4s linear infinite; }
 @keyframes stray-basket-lap { 0%,100% { transform:translate(54px,-10px); } 12.5% { transform:translate(40px,25px); } 25% { transform:translate(5px,37px); } 37.5% { transform:translate(-38px,26px); } 50% { transform:translate(-59px,-8px); } 62.5% { transform:translate(-38px,-41px); } 75% { transform:translate(4px,-47px); } 87.5% { transform:translate(41px,-39px); } }
 @keyframes sighting-glow { from { opacity:.45; } to { opacity:1; } }
@@ -65,6 +69,7 @@
 .expedition-party label:has(input:checked) { background:#725344; }
 .expedition-party svg { width:31px; flex:none; }
 .expedition-report { padding:9px; display:grid; gap:5px; background:#4d4250; border:1px solid #937457; }
+.expedition-discovery p { margin:3px 0 0; }
 @media (max-width:470px) { .expedition-party { grid-template-columns:1fr; } }
 @media (prefers-reduced-motion:reduce) {
   .sighting-trail i,.sleeping-giant svg,.stray-basket,.bird-shadow,.numbered-snail,.walking-apples > span,.walking-apples .glyph,.apple-thieves > span,.phantom-prints i,

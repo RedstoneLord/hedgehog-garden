@@ -10,7 +10,7 @@ import { ResourceReceipts } from './resource-receipts.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Glyph } from './art.jsx';
 import { IndustryArt } from './industry-art.jsx';
-import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice } from './industry.js';
+import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, extraHouseCapacity, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStationName, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, roadUpgradePrice, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice, warehouseUpgradeAvailable, WAREHOUSE_UPGRADES } from './industry.js';
 import { orchardName } from './orchard.js';
 import { plotBounds } from './game.js';
 import { soilRate } from './siting.js';
@@ -47,6 +47,17 @@ function FreightControl({ state, id, dispatch }) {
   </div>;
 }
 
+function WarehouseUpgrades({ state, site, dispatch }) {
+  const options = Object.entries(WAREHOUSE_UPGRADES).filter(([, item]) => hasDiscovery(state,item.discovery));
+  if (!options.length) return null;
+  return <div className="warehouse-upgrades">{options.map(([key,item]) => <section key={key}>
+    <p>{item.description}</p>
+    <button type="button" className="pixel-button mini" disabled={!warehouseUpgradeAvailable(state,site,key)} onClick={() => dispatch('upgradeWarehouse',{id:site.id,key})}>
+      {item.name} · {site.extras?.[key] ? 'Готово' : <Money amount={item.cost}/>}
+    </button>
+  </section>)}</div>;
+}
+
 function Workshop({ site, state, send }) {
   const recipe = RECIPES[site.recipe];
   const output = Object.entries(site.output).filter(([, qty]) => qty > 0);
@@ -76,7 +87,7 @@ function Workshop({ site, state, send }) {
         {site.automatic === false ? 'Запустить смену' : 'Остановить смену'}
       </button>
       {output.length > 0 && <button className="pixel-button mini" type="button" onClick={() => send('takeIndustryStock')}><Glyph name="crate"/> Отнести до 24 ед. в ближайшее хранилище</button>}
-      {site.level < 3 && <button className="pixel-button mini" type="button" disabled={state.trade.coins < upgradeWorkshopPrice(site) || site.level === 2 && !factoryReady(site)} onClick={() => send('upgradeWorkshop')}>
+      {!site.riverMill && site.level < 3 && <button className="pixel-button mini" type="button" disabled={state.trade.coins < upgradeWorkshopPrice(site) || site.level === 2 && !factoryReady(site)} onClick={() => send('upgradeWorkshop')}>
         {site.level === 1 ? 'Улучшить мастерскую' : 'Построить фабрику'} · <Money amount={upgradeWorkshopPrice(site)}/>
       </button>}
     </div>
@@ -143,7 +154,7 @@ function GardenOverview({ state, onFocus }) {
     stall:mapSites.stall.map(({site,id},index) => ({...site,id,label:`Лавка ${index+1}`,
       status:`В очереди · ${site.customers.filter(customer => customer.phase === 'queue').length}`, workers:state.workers.filter(worker => worker.stallId === site.id)})),
     production:(areas.production ? [...mapSites.production.map(({site}) => site), ...state.industry.tractors] : []).map(site => ({
-      ...site,label:`${site.level === 3 ? 'Фабрика' : BUILDINGS[site.kind].label} ${site.number}`,
+      ...site,label:`${industryStationName(site)} ${site.number}`,
       status:site.automatic === false ? 'На паузе' : site.batch || site.trip || site.mineAt ? 'В работе' : 'Ожидает',
       workers:state.workers.filter(worker => worker.siteId === site.id)})),
     research:mapSites.research.map(({site}) => ({...site,label:stationLabel(site),
@@ -224,6 +235,7 @@ function Warehouse({ state, onFocus, dispatch }) {
           {incomingGoods(state,id,item) > 0 && <small> · в пути {incomingGoods(state,id,item)}</small>}
         </div>)}</div>
         <button type="button" className="pixel-button mini" onClick={() => onFocus(site)}>Показать на карте</button>
+        {site.kind === 'warehouse' && <WarehouseUpgrades state={state} site={site} dispatch={dispatch}/>}
         {state.industry.unlocked && home && <GameSelect label="Резерв на товар" value={state.industry.reserves?.[id] ?? 0}
           options={[0,10,25,50,100,250,500].map(value => ({value,label:String(value)}))} onChange={reserve => dispatch('setFreight',{id,reserve})}/>}
       </section>;
@@ -286,7 +298,7 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           {Object.entries(BUILDINGS).filter(([kind]) => state.industry.unlocked || kind === 'house').map(([kind, data]) => <section key={kind} className="pixel-window industry-panel">
             <div className="industry-art"><IndustryArt site={{kind}}/></div>
             <h3>{data.label}</h3>
-            <p>{{ workshop: 'Готовит продукты. Фабрика работает на топливе.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: '+5 мест для ёжиков и собственное хранилище.', warehouse: 'Дополнительное место приёма грузов. Работники и тракторы могут забирать отсюда товары.' }[kind]}</p>
+            <p>{{ workshop: 'Готовит продукты. Фабрика работает на топливе.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма грузов. Работники и тракторы могут забирать отсюда товары.' }[kind]}</p>
             <button type="button" className="pixel-button" disabled={state.trade.coins < buildingPrice(state, kind)} onClick={() => onBuild(kind)}>Поставить · <Money amount={buildingPrice(state, kind)}/></button>
           </section>)}
         </div>
@@ -294,11 +306,12 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           <h3>Дороги</h3><p>Соедини существующую дорогу с корзиной сада или входом в мастерскую. Выбери начало и конец участка. Укреплённая дорога ускоряет доставки.</p>
           <div className="industry-buttons">
             <button type="button" className="pixel-button" onClick={() => onBuild('road')}>Проложить · <Money amount={ROAD_PRICE}/> / 480</button>
+            {hasDiscovery(state,'survey') && <p>Набор землемера показывает длину и цену отрезка. Укрепление стоит на 20% дешевле.</p>}
             <button type="button" className="pixel-button" onClick={() => onBuild('pave')}>Укрепить существующую</button>
           </div>
           {state.industry.roads.map((road, index) => <div className="industry-road-row" key={road.id}>
             <button type="button" className="pixel-button mini" onClick={() => onFocus(road.from)}>Дорога {index + 1}</button>
-            {road.level === 1 && <button type="button" className="pixel-button mini" onClick={() => dispatch('upgradeRoad', { id: road.id })}>Укрепить · <Money amount={Math.ceil(ROAD_PRICE * 1.75 * Math.hypot(road.from.x - road.to.x, road.from.y - road.to.y) / 480)}/></button>}
+            {road.level === 1 && <button type="button" className="pixel-button mini" disabled={state.trade.coins < roadUpgradePrice(state,road)} onClick={() => dispatch('upgradeRoad', { id: road.id })}>Укрепить · <Money amount={roadUpgradePrice(state,road)}/></button>}
           </div>)}
         </section>}
       </>}
@@ -307,12 +320,12 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
         {sites.filter(site => industryOpen || site.kind === 'house').map(site => {
           const staff = state.workers.filter(worker => worker.siteId === site.id);
           const send = (action, fields) => dispatch(action, { id: site.id, ...fields });
-          const label = site.level === 3 ? 'Фабрика' : BUILDINGS[site.kind].label;
+          const label = industryStationName(site);
           return <section key={site.id} className="pixel-window industry-panel" data-open={expanded === site.id}>
             <div className="industry-station receipt-anchor">
               <button className="pixel-button" type="button" aria-expanded={expanded === site.id} onClick={() => setExpanded(expanded === site.id ? null : site.id)}><Glyph name={BUILDINGS[site.kind].icon}/> {label} {site.number}</button>
-              <small>{site.kind === 'house' ? '+5 мест' : site.kind === 'warehouse' ? 'Хранилище грузов' : site.automatic === false ? 'На паузе'
-                : staff.map(worker => worker.name).join(', ') || (site.level === 3 ? 'Автоматизация' : 'Нужен ёжик')}</small>
+              <small>{site.kind === 'house' ? `+${extraHouseCapacity(state)} мест` : site.kind === 'warehouse' ? 'Хранилище грузов' : site.automatic === false ? 'На паузе'
+                : staff.map(worker => worker.name).join(', ') || (site.level === 3 || site.riverMill ? 'Автоматизация' : 'Нужен ёжик')}</small>
               <button className="pixel-button mini square" type="button" aria-label={`Показать на карте: ${label} ${site.number}`} onClick={() => onFocus(site)}><Glyph name="map"/></button>
               <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === site.id)} className="panel-receipts"/>
             </div>
@@ -327,7 +340,8 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
               {site.kind === 'tractor' && <p>{site.trip ? `Рейс · ${GOODS[site.trip.item]?.label ?? 'корзины'} ×${site.trip.amount} · ${site.trip.loaded ? 'к получателю' : 'к месту погрузки'}` :
                 !staff.length ? 'Назначь водителя в профиле ёжика.' : !site.tank && !stockCount(state, 'fuel') ? 'Ждёт топливо' : 'Ждёт подходящий груз и дорогу'} · Топливо: {Number((site.tank ?? 0).toFixed(1))}</p>}
               {isStockSite(site) && <><p>Запасы хранятся здесь. Другие станции получают их доставкой.</p>
-                <div className="industry-stock">{Object.entries(site.stock ?? {}).filter(([, qty]) => qty > 0).map(([item, qty]) => <Good key={item} item={item} qty={qty}/>)}</div></>}
+                <div className="industry-stock">{Object.entries(site.stock ?? {}).filter(([, qty]) => qty > 0).map(([item, qty]) => <Good key={item} item={item} qty={qty}/>)}</div>
+                {site.kind === 'warehouse' && <WarehouseUpgrades state={state} site={site} dispatch={dispatch}/>}</>}
               {industryOpen && <FreightControl id={site.id} state={state} dispatch={dispatch}/>}
             </div>}
           </section>;
@@ -342,7 +356,7 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           <div className="industry-board">{industryOpen && sites.filter(site => !isStockSite(site)).map(site => {
             const staff = state.workers.some(worker => worker.siteId === site.id);
             return <button className="pixel-button" type="button" key={site.id} onClick={() => { setExpanded(site.id); setTab('stations'); }}>
-              <span><Glyph name={staff || site.level === 3 ? 'check' : 'pin'}/> {site.level === 3 ? 'Фабрика' : BUILDINGS[site.kind].label} {site.number}</span>
+              <span><Glyph name={staff || site.level === 3 || site.riverMill ? 'check' : 'pin'}/> {industryStationName(site)} {site.number}</span>
               <small>{site.batch || site.trip || site.refineAt || site.mineAt ? 'В работе' : site.automatic === false ? 'На паузе'
                 : (site.level === 3 || site.kind === 'tractor') && !stockCount(state, 'fuel') ? 'Нужно топливо'
                 : !staff && site.level !== 3 ? 'Нужен ёжик' : site.kind === 'workshop' && !canCraft(state, site, site.recipe) ? 'Нужны ингредиенты'

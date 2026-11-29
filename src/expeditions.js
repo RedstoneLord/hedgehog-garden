@@ -1,10 +1,10 @@
 import { adjustStock, GOODS, homeId, homesFor, homeStock, nearestHome, stockCount } from './industry.js';
 import { HOUSE, isFieldCrop } from './orchard.js';
-import { distance } from './routes.js';
+import { distance, roadGap } from './routes.js';
 import { researchUnlocked } from './commission.js';
 import { hasResearch } from './research.js';
 import { recordWork } from './worker-records.js';
-import { terrainKind, WORLD } from './terrain.js';
+import { regionAt, roadDistance, terrainKind, WORLD } from './terrain.js';
 
 export const EXPEDITION_SALES = 15;
 const minute = 60_000;
@@ -96,6 +96,16 @@ export function spendExpeditionSeed(state, key) {
   return true;
 }
 export const hasDiscovery = (state, site) => state.exploration?.discoveries[site] === true;
+export const DISCOVERY_USE = {
+  ruin:'Грузовой крюк можно установить на складе.',
+  mill:'Мастерскую у реки можно переделать в водяную мельницу.',
+  pass:'Склад у дороги можно превратить в перевалочный двор для тракторов.',
+  monolith:'Поставь статую из магазина. Ёжики в радиусе 235 шагов от неё спят на 20% меньше.',
+  greenhouse:'Схема нужна для проекта «Фермерская теплица».',
+  cache:'На складе можно устроить угол для запасов корнеплодов.',
+  marsh:'Гербарий нужен для проекта «Болотные культуры».',
+  survey:'При строительстве дорог теперь видна длина отрезка. Укрепление дорог стоит на 20% дешевле.',
+};
 export function relicSite(state, point) {
   return hasDiscovery(state,'monolith') && !state.exploration.relic && Number.isFinite(point?.x) && Number.isFinite(point?.y)
     && point.x >= WORLD.x+75 && point.y >= WORLD.y+75 && point.x < WORLD.x+WORLD.width-75 && point.y < WORLD.y+WORLD.height-75
@@ -118,14 +128,15 @@ export const expeditionActions = {
     if (!location || state.trade.sales < EXPEDITION_SALES || !Array.isArray(ids)
       || ids.length !== location.crew || new Set(ids).size !== ids.length) return false;
     const data = exploration(state);
-    if ((location.event && data.sighting?.id !== location.event) || data.active.some(trip => trip.site === site)
+    if ((location.event && (data.sighting?.id !== location.event || data.sighting.until <= state.time)) || data.active.some(trip => trip.site === site)
       || Object.entries(location.provisions).some(([key, count]) => stockCount(state, key) < count)) return false;
     const workers = ids.map(id => state.workers.find(worker => worker.id === id));
     if (!workers.every(expeditionAvailable)) return false;
     for (const [key, count] of Object.entries(location.provisions)) adjustStock(state, key, -count);
     const id = state.nextId++;
     for (const worker of workers) worker.expeditionId = id;
-    data.active.push({ id, site, ids, phase:'waiting' });
+    const searchTime = location.event ? (data.sighting.until - state.time) / sightingInfo[location.event].duration : null;
+    data.active.push({ id, site, ids, phase:'waiting', ...(searchTime === null ? {} : {searchTime:Math.min(1,searchTime)}) });
     return true;
   },
   setExpeditionOrder(state, { site, ids, hours, reserve = 0, enabled }) {
@@ -140,10 +151,10 @@ export const expeditionActions = {
   },
   collectStrayBasket(state) {
     const data = state.exploration;
-    if (data?.sighting?.id !== 'basket') return false;
+    if (data?.sighting?.id !== 'basket' || data.sighting.until <= state.time) return false;
     const goods = ['apples','berries','wheat','potatoes','carrots'];
     const key = goods[data.sighting.roll % goods.length];
-    adjustStock(state,key,18 + data.sighting.roll % 24);
+    adjustStock(state,key,18 + data.sighting.roll % 24,nearestHome(state,{...sightingInfo.basket,...data.sighting}));
     data.sighting = null;
     return true;
   },
@@ -169,9 +180,11 @@ export const expeditionActions = {
   collectSighting(state, { id }) {
     const data = state.exploration;
     const event = data?.sighting;
-    if (event?.id !== id || !['picnicBasket','train'].includes(id) || event.collected || event.until <= state.time) return false;
+    if (event?.id !== id || !['picnicBasket','train','circle'].includes(id) || event.collected || event.until <= state.time) return false;
     event.collected = true;
     (data.souvenirs ??= {})[id] = true;
+    const message = {picnicBasket:'В корзинке портрет Картошки.',train:'На траве остался бирочный жетон поезда.',circle:'Ёжики разбежались. На земле осталась шишка с вырезанными иголками.'};
+    state.notice = { text:message[id],symbol:'gold',at:state.time,serial:state.nextId++ };
     return true;
   },
   placeRelic(state, { point }) {
@@ -180,6 +193,33 @@ export const expeditionActions = {
     return true;
   },
 };
+
+function forestClearing(state, random, event) {
+  const spots = [event,{x:4970,y:265},{x:5235,y:460},{x:5560,y:790},{x:5940,y:960},{x:5675,y:1115},
+    {x:2090,y:3090},{x:1725,y:3300},{x:2555,y:3260},{x:2910,y:3510}];
+  const sites = [HOUSE,...state.trees,...state.industry.workshops,...state.industry.houses,...state.industry.warehouses,
+    ...state.industry.mines,...state.trade.stalls,...state.orchards.map(orchard => orchard.basket)];
+  const clear = spots.filter(spot => regionAt(spot.x,spot.y) === 'forest' && roadDistance(spot) > 95
+    && state.industry.roads.every(road => roadGap(road,spot) > 95)
+    && [[0,0],[65,0],[-65,0],[0,55],[0,-55]].every(([x,y]) => terrainKind({x:spot.x+x,y:spot.y+y}) === 'ground')
+    && sites.every(site => distance(site,spot) > 180));
+  return clear[Math.floor(random()*clear.length)] ?? event;
+}
+
+function followShadow(state, data) {
+  const shadow = data.sighting;
+  if (shadow?.id !== 'shadow') return;
+  const target = state.workers.find(worker => worker.id === shadow.workerId);
+  if (!target) { data.sighting = null; return; }
+  if (shadow.trail?.at(-1)?.at > state.time - 180) return;
+  const sample = { x:target.x, y:target.y, left:target.left ?? true, at:state.time };
+  const trail = shadow.trail ??= [sample];
+  const position = trail.findLast(point => point.at <= state.time - 1400) ?? trail[0];
+  shadow.walking = Number.isFinite(shadow.x) && distance(shadow,{x:position.x,y:position.y+12}) > 1;
+  shadow.left = position.left;
+  Object.assign(shadow,{x:position.x,y:position.y+12});
+  shadow.trail = [...trail.filter(point => point.at >= state.time - 2500),sample].slice(-16);
+}
 
 function makeLeg(worker, target, plan) {
   const route = plan(worker, target);
@@ -225,7 +265,8 @@ function finishTrip(state, data, trip, workers, site, random) {
       data.seedStock[seed] = (data.seedStock[seed] ?? 0) + 2;
       report.seed = seed;
     }
-    const chance = site.specimen && !researchUnlocked(state) ? site.discovery * .17 : site.discovery;
+    const window = trip.searchTime === undefined ? 0 : .06 * trip.searchTime;
+    const chance = Math.min(.99,site.discovery + window) * (site.specimen && !researchUnlocked(state) ? .17 : 1);
     if (!hasDiscovery(state,trip.site) && random() < chance) {
       data.discoveries[trip.site] = true;
       report.found = true;
@@ -251,6 +292,10 @@ export function advanceExpeditions(state, plan, roll, grow) {
     const event = options.find(item => (target -= item.weight) < 0) ?? options.at(-1);
     data.sighting = { id:event.id, until:state.time + event.duration, start:state.time, roll:Math.floor(random() * 32768) };
     if (event.id === 'shadow' && state.workers.length) data.sighting.workerId = state.workers[data.sighting.roll % state.workers.length].id;
+    if (['sinkhole','basket','giant'].includes(event.id)) {
+      const {x,y} = forestClearing(state,random,event);
+      Object.assign(data.sighting,{x,y});
+    }
     if (event.id === 'scarecrow') {
       const plot = state.orchards.find(orchard => orchard.id.startsWith('berry')) ?? state.orchards[0];
       Object.assign(data.sighting,{ x:plot.basket.x+68,y:plot.basket.y-60 });
@@ -276,6 +321,7 @@ export function advanceExpeditions(state, plan, roll, grow) {
     data.seen = [...data.seen.slice(-3),event.id];
     data.nextSighting = state.time + betweenEvents(random);
   }
+  followShadow(state,data);
   if (hasResearch(state,'routineTrips')) for (const [site, order] of Object.entries(data.orders)) {
     if (order.nextAt <= state.time && Object.entries(LANDMARKS[site].provisions).every(([key,amount]) =>
       stockCount(state,key)-amount >= (order.reserve ?? 0)) && expeditionActions.sendExpedition(state,{site,ids:order.ids})) {
@@ -315,7 +361,9 @@ export function validExploration(state) {
   if (!data || !Array.isArray(data.active) || !data.seedStock || !data.discoveries || !data.reports || !data.orders
     || !Array.isArray(data.seen)
     || Object.values(data.seedStock).some(count => !Number.isSafeInteger(count) || count < 0 || count > 1e6)
-    || data.sighting && (!Object.hasOwn(sightingInfo,data.sighting.id) || !Number.isFinite(data.sighting.until))) return false;
+    || data.sighting && (!Object.hasOwn(sightingInfo,data.sighting.id) || !Number.isFinite(data.sighting.until)
+      || data.sighting.trail !== undefined && (!Array.isArray(data.sighting.trail) || data.sighting.trail.length > 16
+        || data.sighting.trail.some(point => !Number.isFinite(point?.x) || !Number.isFinite(point?.y) || !Number.isFinite(point?.at))))) return false;
   if (Object.entries(data.orders).some(([key,order]) => !Object.hasOwn(LANDMARKS,key) || !Array.isArray(order?.ids)
     || ![.5,1,2].includes(order.hours) || !Number.isFinite(order.nextAt))) return false;
   const members = new Set();

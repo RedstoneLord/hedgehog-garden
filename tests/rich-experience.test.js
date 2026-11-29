@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, advance, importGame, newGame, hirePrice } from '../src/game.js';
 import { advanceExpeditions, expeditionSites, LANDMARKS, sightingInfo } from '../src/expeditions.js';
-import { buildingPrice, resumeOfflineIndustry } from '../src/industry.js';
+import { advanceIndustry, buildingPrice, homeStock, RECIPES, resumeOfflineIndustry, roadPlan, roadUpgradePrice, stockCount } from '../src/industry.js';
+import { BERRY_ORCHARD, HOUSE, makeOrchard } from '../src/orchard.js';
 import { routeTo } from '../src/routes.js';
 import { encodeSave } from '../src/save-format.js';
+import { waterByPerk } from '../src/trade.js';
 
 function garden() {
   return act({ ...newGame(42), apples:6000 },'unlock');
@@ -102,4 +104,134 @@ test('hiring growth tapers after the twenty-fifth hedgehog and workshop prices m
   assert.equal(buildingPrice(state,'workshop'),1500);
   state.industry.workshops = Array(4).fill(null);
   assert.ok(Math.abs(buildingPrice(state,'workshop') - 12_500) < 100);
+});
+
+function withFinds(...sites) {
+  const state = garden();
+  state.trade.sales = 15;
+  state.trade.coins = 10_000;
+  state.industry.unlocked = true;
+  advanceExpeditions(state,routeTo,() => .5);
+  for (const site of sites) state.exploration.discoveries[site] = true;
+  return state;
+}
+
+test('warehouse upgrades require their expedition finds and keep an actual root stock with reservations', () => {
+  let state = withFinds();
+  const warehouse = {id:'warehouse:987',kind:'warehouse',number:1,x:1300,y:1380,stock:{potatoes:200}};
+  const id = warehouse.id;
+  state.industry.warehouses.push(warehouse);
+  state.industry.stock.potatoes = 200;
+  assert.equal(act(state,'upgradeWarehouse',{id,key:'rootCellar'}),state);
+  Object.assign(state.exploration.discoveries,{ruin:true,cache:true,pass:true});
+  for (const key of ['rootCellar','loadingBay','roadsideDepot']) {
+    const upgraded = act(state,'upgradeWarehouse',{id,key});
+    assert.notEqual(upgraded,state);
+    assert.equal(act(upgraded,'upgradeWarehouse',{id,key}),upgraded);
+    state = upgraded;
+  }
+  state = importGame(encodeSave(state));
+  assert.ok(state);
+  assert.equal(homeStock(state,state.industry.warehouses[0],'potatoes'),200);
+  state.industry.stock.potatoes = 306;
+  state.industry.reserves.house = 90;
+  Object.assign(state.workers[0],HOUSE,{siteId:'freight-network',workRole:'courier'});
+  for (let i = 0; i < 220; i++) state = advance(state,100);
+  assert.equal(homeStock(state,state.industry.warehouses[0],'potatoes'),216);
+  assert.equal(homeStock(state,HOUSE,'potatoes'),90);
+  assert.equal(stockCount(state,'potatoes'),306);
+});
+
+test('river mill only takes wheat, runs without a maker and stays a mill on reload', () => {
+  let state = withFinds('mill');
+  const id = 'workshop:987';
+  state.industry.workshops.push({id,kind:'workshop',number:1,x:3240,y:2165,level:1,recipe:'slices',automatic:true,
+    inputs:{wheat:30,apples:30},output:{}});
+  state = act(state,'convertRiverMill',{id});
+  assert.equal(state.industry.workshops[0].riverMill,true);
+  assert.equal(act(state,'craft',{id,key:'slices'}),state);
+  assert.equal(act(state,'upgradeWorkshop',{id}),state);
+  state = importGame(encodeSave(state));
+  state = advance(state,100);
+  assert.equal(state.industry.workshops[0].batch.key,'flour');
+  assert.equal(state.industry.workshops[0].batch.workerId,undefined);
+  state = advance(state,RECIPES.flour.ms);
+  assert.equal(state.industry.workshops[0].output.flour,RECIPES.flour.amount);
+});
+
+test('road survey uses the charged price and does not build a partial paving project', () => {
+  let state = withFinds();
+  const from = {x:1300,y:1300};
+  const to = {x:1660,y:1300};
+  const draft = roadPlan(state,from,to);
+  assert.equal(draft.problem,null);
+  state = act(state,'buildRoad',{from,to});
+  assert.equal(state.trade.coins,10_000-draft.cost);
+  const road = state.industry.roads[0];
+  const before = roadUpgradePrice(state,road);
+  state.exploration.discoveries.survey = true;
+  const after = roadUpgradePrice(state,road);
+  assert.ok(after < before);
+  state = act(state,'upgradeRoad',{id:road.id});
+  assert.equal(state.trade.coins,10_000-draft.cost-after);
+  state.trade.coins = 230;
+  assert.equal(act(state,'paveRoad',{point:{x:1100,y:1465}}),state);
+});
+
+test('rainmaker waters nearby farm plants without changing assignment and observes a dry river', () => {
+  const state = withFinds();
+  const point = {x:4480,y:800};
+  state.trade.berryFarm = {x:4300,y:730,width:350,height:300};
+  state.orchards.push(makeOrchard(BERRY_ORCHARD,point));
+  Object.assign(state.workers[0],point,{orchardId:BERRY_ORCHARD,workRole:'collect',perks:['rainmaker']});
+  state.trees = [
+    {id:90,x:4490,y:800,variety:'potato',orchardId:BERRY_ORCHARD,fruit:0,readyAt:null},
+    {id:91,x:4710,y:880,variety:'beet',orchardId:BERRY_ORCHARD,fruit:0,readyAt:null},
+  ];
+  waterByPerk(state);
+  assert.ok(state.trees[0].readyAt > state.time);
+  assert.equal(state.trees[1].readyAt,null);
+  state.exploration.sighting = {id:'dryRiver',until:8000};
+  state.time += 6200;
+  state.workers[0].x = 4710;
+  waterByPerk(state);
+  assert.equal(state.trees[1].readyAt,null);
+  assert.equal(state.workers[0].workRole,'collect');
+  assert.equal(state.workers[0].records.lifetime.watered,1);
+  const resumed = advance(state,2500);
+  assert.equal(resumed.trees[0].readyAt,state.trees[0].readyAt+1800);
+  assert.ok(resumed.trees[1].readyAt > resumed.time);
+});
+
+test('shadow follows a saved, bounded trail and an abandoned basket can be claimed only once', () => {
+  let state = withFinds();
+  const worker = state.workers[0];
+  state.exploration.sighting = {id:'shadow',workerId:worker.id,until:20000};
+  advanceExpeditions(state,routeTo,() => .5);
+  const initial = state.exploration.sighting.x;
+  for (let tick = 0; tick < 20; tick++) {
+    state.time += 200;
+    worker.x += 7;
+    advanceExpeditions(state,routeTo,() => .5);
+  }
+  assert.ok(state.exploration.sighting.x > initial && state.exploration.sighting.x < worker.x);
+  assert.ok(state.exploration.sighting.trail.length <= 16);
+  assert.ok(importGame(encodeSave(state)));
+  state.exploration.sighting = {id:'basket',roll:0,until:state.time+1000};
+  const claimed = act(state,'collectStrayBasket');
+  assert.equal(claimed.apples,state.apples+18);
+  assert.equal(act(claimed,'collectStrayBasket'),claimed);
+});
+
+test('tractors can refuel directly from a workshop while honoring its reserve', () => {
+  const state = withFinds();
+  const id = 'workshop:987';
+  state.industry.workshops.push({...HOUSE,id,kind:'workshop',number:1,level:1,recipe:'fuel',automatic:false,inputs:{},output:{fuel:20}});
+  state.industry.reserves[id] = 12;
+  state.industry.tractors.push({...HOUSE,id:'tractor:988',kind:'tractor',number:1,tank:0,trip:null});
+  Object.assign(state.workers[0],HOUSE,{siteId:'tractor:988',workRole:'driver',perks:[]});
+  delete state.workers[0].perk;
+  advanceIndustry(state,.1,()=>{});
+  assert.equal(state.industry.tractors[0].tank,8);
+  assert.equal(state.industry.workshops[0].output.fuel,12);
 });
