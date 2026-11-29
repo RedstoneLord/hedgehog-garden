@@ -1,4 +1,4 @@
-import { shelfRoom, shelfStock } from './market-storage.js';
+import { shelfRoom } from './market-storage.js';
 import { marketDemand } from './siting.js';
 import { ScientistPanel } from './research-screen.jsx';
 import { scientistStall } from './commission.js';
@@ -21,7 +21,7 @@ function deliveryStatus(state, stall, key, couriers, canDispatch) {
   const inTransit = trips.reduce((sum, job) => sum + (job.cargo?.amount ?? 0), 0) + incomingGoods(state, `stall:${stall.id}`, key);
   if (inTransit) return `${name} в пути · ${number.format(inTransit)}.`;
   if (trips.length) return `Ёжик идёт за товаром · ${name.toLowerCase()}.`;
-  if (!shelfRoom(state, stall, key)) return 'Освободи место в лавке для доставки.';
+  if (!shelfRoom(state, stall, key)) return 'Отсек этого товара занят или зарезервирован доставкой.';
   if (stockCount(state, key) <= (key === 'apples' ? stall.reserve : 0)) return `Нужно пополнить склад · ${name.toLowerCase()}.`;
   if (!canDispatch) return 'Назначь снабженца или водителя трактора.';
   return `Товар ждёт доставки · ${name.toLowerCase()}.`;
@@ -124,8 +124,7 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
             <b><Glyph name="apple"/> Яблоки</b><span>{number.format(state.apples)}</span><span>{number.format(stall.stock.apples ?? 0)} / {stallCapacity(stall)}</span>
             {berriesKnown && <><b><Glyph name="berry"/> Ягоды</b><span>{number.format(state.trade.berries)}</span><span>{number.format(stall.stock.berries ?? 0)} / {stallCapacity(stall)}</span></>}
             {state.industry.knownProducts.map(key => <div className="market-stock-line" key={key}><b><Glyph name={GOODS[key].icon}/> {GOODS[key].label}</b>
-              <span>{number.format(stockCount(state, key))}</span><span>{number.format(stall.stock[key] ?? 0)}</span></div>)}
-            {state.industry.knownProducts.length > 0 && <div className="market-stock-line"><b>Отсек для продуктов</b><span/><span>{shelfStock(stall, 'products')} / {stallCapacity(stall)}</span></div>}
+              <span>{number.format(stockCount(state, key))}</span><span>{number.format(stall.stock[key] ?? 0)} / {stallCapacity(stall)}</span></div>)}
           </div>
           <button type="button" className="pixel-button mini" aria-pressed={stall.stocking !== false}
             onClick={() => act('toggleStallStocking')}>Пополнять запас между заказами</button>

@@ -1,6 +1,6 @@
 import { adjustStock, GOODS, homeId, homesFor, homeStock, nearestHome, stockCount } from './industry.js';
 import { HOUSE, isFieldCrop } from './orchard.js';
-import { distance, roadGap } from './routes.js';
+import { distance, followRoute, roadGap } from './routes.js';
 import { researchUnlocked } from './commission.js';
 import { hasResearch } from './research.js';
 import { recordWork } from './worker-records.js';
@@ -21,13 +21,13 @@ export const LANDMARKS = {
     supplies:{wheat:21, flour:10}, seeds:['carrot','beet'], coins:45, find:'Чертёж водяной мельницы', risk:.1, discovery:.24,
   },
   pass: {
-    name:'Каменный перевал', x:2220, y:-2140, kind:'cairn', minutes:20, crew:4, provisions:{bread:10, provisions:8},
+    name:'Каменный перевал', x:2220, y:-2140, kind:'pass', minutes:20, crew:4, provisions:{bread:10, provisions:8},
     clue:'Вешки выстроены вдоль склона. Одна лежит поперёк тропы.', story:'За гребнем отыскалась площадка, где можно разгружаться.',
     supplies:{coal:45, mushrooms:10}, seeds:['potato'], coins:135, find:'План перевалочного склада', risk:.26, discovery:.32,
   },
   monolith: {
-    name:'Лесной монолит', x:5170, y:720, kind:'stone', minutes:12, crew:2, event:'monolith', provisions:{berries:28, compote:4},
-    clue:'На камне свежие следы от ладоней. Все слишком маленькие.', story:'Внутри постамента нашлась фигурка с иглами из тёмного камня.',
+    name:'Лесной монолит', x:5170, y:720, kind:'monolith', minutes:12, crew:2, event:'monolith', provisions:{berries:28, compote:4},
+    clue:'На камне свежие следы от ладоней. Все слишком маленькие.', story:'Под постаментом оказалась полка, на которой кто-то оставил лесные припасы.',
     supplies:{mushrooms:14, berries:44}, coins:72, find:'Статуя ёжичьего божества', risk:.12, discovery:.95,
   },
   greenhouse: {
@@ -36,7 +36,7 @@ export const LANDMARKS = {
     supplies:{pears:14}, seeds:['pear','carrot'], coins:58, find:'Схема обогрева теплицы', specimen:true, risk:.12, discovery:.28,
   },
   cache: {
-    name:'Северный тайник', x:2410, y:-1600, kind:'cairn', minutes:15, crew:2, provisions:{apples:66, carrots:12},
+    name:'Северный тайник', x:2410, y:-1600, kind:'cache', minutes:15, crew:2, provisions:{apples:66, carrots:12},
     clue:'На двери виден свежий иней, хотя ветер тёплый.', story:'За второй дверью запасы хранились под слоем камней.',
     supplies:{beets:25, potatoes:25, mushrooms:12}, coins:105, find:'Устройство корнехранилища', risk:.19, discovery:.26,
   },
@@ -51,6 +51,68 @@ export const LANDMARKS = {
     supplies:{provisions:15, jars:12}, seeds:['beet'], coins:145, find:'Полевой набор землемера', risk:.18, discovery:.88,
   },
 };
+
+// The timed entries describe each place from the threshold to the turn home.
+const stories = {
+  ruin: [
+    'Половицы скрипят только под левой лапой. В прихожей до сих пор висит чужой плащ.',
+    'В печи давно нет углей, а оконное стекло всё равно тёплое.',
+    'На обоях отмечен рост жильцов. Самая высокая отметка едва выше плинтуса.',
+    'У лестницы провалилась доска. Под ней тёмный подпол и следы старого ящика.',
+    'Лестница рухнула. Ёжики выбрались через окно, оставив мешки в подполе.',
+  ],
+  mill: [
+    'Крылья крутятся без ветра. Внутри пахнет мукой и речной водой.',
+    'Жернов оставляет на пыли круг, который не совпадает с его краем.',
+    'Под лестницей висит схема привода: мельник пробовал пустить жернова от воды.',
+    'Старая передача дрожит. Отряд придерживает колесо, пока можно осмотреть нижний ярус.',
+    'Ось сорвалась, и лестницу засыпало обломками. Припасы остались внизу.',
+  ],
+  pass: [
+    'Отряд обвязывается верёвкой и идёт по красным вешкам вверх по склону.',
+    'На камне из-под снега проступает рисунок телеги с необычно широкими колёсами.',
+    'В нише ветер стихает. Тут видно старую пересыпку и полосу чёрного угля.',
+    'Снег с карниза осыпается на дорогу. Один ёжик остаётся следить за склоном.',
+    'Карниз рухнул. Отряд отступил по верёвке, оставив груз под снегом.',
+  ],
+  monolith: [
+    'Вокруг камня нет ни птиц, ни кузнечиков. Слышно, как осыпается мох.',
+    'В выемках от лап собирается свет, хотя кроны не пропускают солнце.',
+    'Под камнем шуршит кто-то маленький. Отряд ставит фонарь и ждёт.',
+    'Камень гудит, когда к нему прикасаются сразу две лапы.',
+    'Земля под камнем дрогнула. Фонарь погас, и ёжики бросили припасы, чтобы выбраться.',
+  ],
+  greenhouse: [
+    'По стёклам бегут капли. Внутри тепло даже там, где половины крыши уже нет.',
+    'На заросшей грядке нашлась табличка: «Поливать только в пасмурный день».',
+    'Между кадками проходит тёплая труба. Отряд идёт вдоль неё в дальний отсек.',
+    'У дальнего стеллажа хрустит стекло. Ёжики накрывают припасы пустым лотком.',
+    'Упала рама, и коридор завалило стеклом. Ёжики вышли через грядки без мешков.',
+  ],
+  cache: [
+    'Замок оттаивает под лампой. За дверью вырублены ступени прямо в скале.',
+    'На первой полке лежит записка: «Не класть свёклу к сырой стене».',
+    'За ящиками виден второй, ещё более холодный отсек.',
+    'На потолке потрескивает лёд. Ёжики передают мешки по одному.',
+    'Лёд обрушился на проход. Ёжики выбрались, а мешки пришлось бросить.',
+  ],
+  marsh: [
+    'Первый фонарь висит там, где с берега не видно ни одной доски.',
+    'Огни сменяют друг друга, как будто кто-то несёт их навстречу по настилу.',
+    'Среди камышей видны кусты с чёрно-синими ягодами и редкие грибы.',
+    'Под последним фонарём настил уходит под воду. Отряд проверяет опоры шестом.',
+    'Одна из опор ушла в ил. Ёжики выбрались по камышу, а припасы утонули.',
+  ],
+  survey: [
+    'Под мокрым тентом сохранились вешки, угольные карандаши и кружка с отметками высоты.',
+    'Следующая красная стрелка ведёт в сторону от дороги, к ящику с пробами грунта.',
+    'В полевом блокноте одна и та же дорога нарисована в трёх разных местах.',
+    'Ветер рвёт верёвки. Отряд сворачивает карты, пока не сорвало тент.',
+    'Порыв унёс тент и перевернул ящики. Отряд отступил, бросив припасы.',
+  ],
+};
+const storyBeats = [.14,.36,.61,.83];
+const historyLimit = 5;
 
 const betweenEvents = random => (15 + random() * 5) * minute;
 const sightings = [
@@ -82,11 +144,19 @@ export const sightingInfo = Object.fromEntries(sightings.map(event => [event.id,
 const newExploration = () => ({ active:[], reports:{}, discoveries:{}, seedStock:{}, orders:{}, sighting:null, nextSighting:null, seen:[] });
 const exploration = state => state.exploration ??= newExploration();
 
+const liveEvent = (state, site) => site.event && state.exploration?.sighting?.id === site.event
+  && state.exploration.sighting.until > state.time;
+export const expeditionRequirements = (state, site) => Object.keys(site.provisions)
+  .filter(key => !state.industry.producedGoods?.includes(key));
+export const expeditionUnlocked = (state, site) => site.event ? liveEvent(state,site) : !expeditionRequirements(state,site).length;
+
 export function expeditionSites(state) {
-  if (state.trade.sales < EXPEDITION_SALES) return [];
-  return Object.entries(LANDMARKS).filter(([, site]) => !site.event || state.exploration?.sighting?.id === site.event
-    || state.exploration?.active.some(trip => LANDMARKS[trip.site] === site))
-    .map(([id, site]) => ({ id, ...site }));
+  const data = state.exploration;
+  return Object.entries(LANDMARKS).flatMap(([id,site]) => {
+    const active = data?.active.some(trip => trip.site === id);
+    const archived = site.event && !liveEvent(state,site) && !active;
+    return archived && !data?.reports[id] ? [] : [{ id,...site,active,archived,locked:!expeditionUnlocked(state,site) }];
+  });
 }
 
 export const expeditionStock = (state, key) => state.exploration?.seedStock[key] ?? 0;
@@ -125,10 +195,10 @@ const busy = (state, worker) => worker.industryCargo || worker.fuelCan || worker
 export const expeditionActions = {
   sendExpedition(state, { site, ids }) {
     const location = Object.hasOwn(LANDMARKS, site) && LANDMARKS[site];
-    if (!location || state.trade.sales < EXPEDITION_SALES || !Array.isArray(ids)
+    if (!location || !expeditionUnlocked(state,location) || !Array.isArray(ids)
       || ids.length !== location.crew || new Set(ids).size !== ids.length) return false;
     const data = exploration(state);
-    if ((location.event && (data.sighting?.id !== location.event || data.sighting.until <= state.time)) || data.active.some(trip => trip.site === site)
+    if (data.active.some(trip => trip.site === site)
       || Object.entries(location.provisions).some(([key, count]) => stockCount(state, key) < count)) return false;
     const workers = ids.map(id => state.workers.find(worker => worker.id === id));
     if (!workers.every(expeditionAvailable)) return false;
@@ -136,7 +206,7 @@ export const expeditionActions = {
     const id = state.nextId++;
     for (const worker of workers) worker.expeditionId = id;
     const searchTime = location.event ? (data.sighting.until - state.time) / sightingInfo[location.event].duration : null;
-    data.active.push({ id, site, ids, phase:'waiting', ...(searchTime === null ? {} : {searchTime:Math.min(1,searchTime)}) });
+    data.active.push({ id, site, ids, phase:'waiting', log:[{at:state.time,text:'Припасы собраны. Отряд закончит текущую работу перед выходом.'}], ...(searchTime === null ? {} : {searchTime:Math.min(1,searchTime)}) });
     return true;
   },
   setExpeditionOrder(state, { site, ids, hours, reserve = 0, enabled }) {
@@ -221,71 +291,122 @@ function followShadow(state, data) {
   shadow.trail = [...trail.filter(point => point.at >= state.time - 2500),sample].slice(-16);
 }
 
-function makeLeg(worker, target, plan) {
-  const route = plan(worker, target);
-  if (!route) return null;
-  const points = [{ x:worker.x, y:worker.y }, ...route.points];
-  const distances = [0];
-  for (let i = 1; i < points.length; i++) distances.push(distances[i - 1] + distance(points[i - 1],points[i]));
-  return { points, distances };
+const addEntry = (trip, at, text, kind = 'story') => (trip.log ??= []).push({at,text,kind});
+
+function beginWalk(state, trip, workers, targets, phase, plan) {
+  trip.routes = workers.map((worker,index) => {
+    const route = plan(worker,targets[index]);
+    if (route) route.length = route.points.reduce((sum,point,i) => sum + distance(point,route.points[i-1] ?? worker),0);
+    return route;
+  });
+  trip.phase = phase;
+  trip.start = state.time;
+  delete trip.until;
+  return trip.routes.every(Boolean);
 }
 
-function progressLeg(worker, leg, ratio) {
-  const remaining = leg.distances.at(-1) * ratio;
-  const index = leg.distances.findIndex(length => length >= remaining);
-  if (index <= 0) return;
-  const from = leg.points[index - 1];
-  const to = leg.points[index];
-  const fraction = (remaining - leg.distances[index - 1]) / (leg.distances[index] - leg.distances[index - 1]);
-  worker.x = from.x + (to.x - from.x) * fraction;
-  worker.y = from.y + (to.y - from.y) * fraction;
-  if (Math.abs(to.x - from.x) > 1) worker.left = to.x < from.x;
+export function expeditionWalkProgress(trip, workers) {
+  const routes = trip?.routes;
+  if (!routes?.length) return 0;
+  return routes.reduce((sum,route,index) => {
+    if (!route.length) return sum + Number(route.index === route.points.length);
+    const remaining = route.points.slice(route.index).reduce((total,point,i) =>
+      total + distance(point,i ? route.points[route.index+i-1] : workers[index]),0);
+    return sum + Math.min(1,Math.max(0,1-remaining/route.length));
+  },0) / routes.length;
 }
 
-function beginLeg(state, trip, workers, targets, phase, minutes, plan) {
-  const legs = workers.map((worker, index) => makeLeg(worker,targets[index],plan));
-  if (legs.some(leg => !leg)) return false;
-  Object.assign(trip,{ legs, phase, start:state.time, until:state.time + minutes * minute });
-  return true;
+function findLoot(state, trip, site, random) {
+  const seed = site.seeds?.[Math.floor(random() * site.seeds.length)];
+  const window = trip.searchTime === undefined ? 0 : .06 * trip.searchTime;
+  const chance = Math.min(.99,site.discovery + window) * (site.specimen && !researchUnlocked(state) ? .17 : 1);
+  const found = !hasDiscovery(state,trip.site) && random() < chance;
+  return { coins:site.coins, supplies:{...site.supplies}, ...(seed ? {seed} : {}), found };
 }
 
-function finishTrip(state, data, trip, workers, site, random) {
-  const report = { workers:workers.map(worker => worker.name), time:state.time, lost:trip.failed, supplies:{} };
-  if (trip.failed) for (const worker of workers) worker.sleepUntil = state.time + Math.min(site.minutes,8) * minute / 2;
-  else {
-    state.trade.coins += site.coins;
-    report.coins = site.coins;
-    for (const [item, amount] of Object.entries(site.supplies)) if (Object.hasOwn(GOODS, item)) {
-      const home = nearestHome(state, workers[0] ?? HOUSE);
-      adjustStock(state,item,amount,home);
-      report.supplies[item] = amount;
-    }
-    if (site.seeds?.length) {
-      const seed = site.seeds[Math.floor(random() * site.seeds.length)];
-      data.seedStock[seed] = (data.seedStock[seed] ?? 0) + 2;
-      report.seed = seed;
-    }
-    const window = trip.searchTime === undefined ? 0 : .06 * trip.searchTime;
-    const chance = Math.min(.99,site.discovery + window) * (site.specimen && !researchUnlocked(state) ? .17 : 1);
-    if (!hasDiscovery(state,trip.site) && random() < chance) {
-      data.discoveries[trip.site] = true;
-      report.found = true;
-    }
+function finishTrip(state, data, trip, workers, site) {
+  const report = { workers:workers.map(worker => worker.name), time:state.time, lost:!!trip.failed, supplies:{} };
+  if (trip.failed) {
+    for (const worker of workers) worker.sleepUntil = state.time + Math.min(site.minutes,8) * minute / 2;
+    addEntry(trip,state.time,'Отряд вернулся. Припасы потеряны, ёжики восстанавливают силы.','danger');
+  } else {
+    const loot = trip.loot;
+    Object.assign(report,loot);
+    const home = nearestHome(state,workers[0] ?? HOUSE);
+    state.trade.coins += loot.coins;
+    for (const [item,amount] of Object.entries(loot.supplies)) adjustStock(state,item,amount,home);
+    if (loot.seed) data.seedStock[loot.seed] = (data.seedStock[loot.seed] ?? 0)+2;
+    if (loot.found) data.discoveries[trip.site] = true;
+    addEntry(trip,state.time,'Отряд дома. Находки оприходованы.','arrival');
   }
   for (const worker of workers) {
     if (!trip.failed) recordWork(state,worker,'expedition',1);
     delete worker.expeditionId;
   }
+  report.log = trip.log;
   data.reports[trip.site] = report;
+  const history = (data.history ??= {})[trip.site] ??= [];
+  history.push(report);
+  if (history.length > historyLimit) history.shift();
 }
 
-export function advanceExpeditions(state, plan, roll, grow) {
-  if (state.trade.sales < EXPEDITION_SALES) return;
+function advanceTrip(state, data, trip, workers, plan, random, seconds, pace) {
+  const site = LANDMARKS[trip.site];
+  if (trip.phase === 'waiting') {
+    if (workers.some(worker => busy(state,worker))) return true;
+    trip.homes = workers.map(worker => homeId(nearestHome(state,worker,undefined,0,true)));
+    addEntry(trip,state.time,'Отряд вышел к месту вылазки.','arrival');
+    if (!beginWalk(state,trip,workers,workers.map(() => site),'outbound',plan)) {
+      trip.failed = true;
+      addEntry(trip,state.time,'К входу не нашлось безопасного пути.','danger');
+      finishTrip(state,data,trip,workers,site);
+      return false;
+    }
+  }
+  if (trip.phase === 'outbound' || trip.phase === 'return') {
+    const arrived = workers.map((worker,index) => followRoute(worker,trip.routes[index],pace(worker),seconds,state.industry.roads));
+    if (!arrived.every(Boolean)) return true;
+    if (trip.phase === 'return') {
+      finishTrip(state,data,trip,workers,site);
+      return false;
+    }
+    trip.phase = 'inside';
+    trip.start = state.time;
+    trip.until = state.time + site.minutes * minute;
+    trip.beat = 0;
+    delete trip.routes;
+    addEntry(trip,state.time,'Отряд скрылся за входом.','arrival');
+    return true;
+  }
+  const duration = site.minutes * minute;
+  const lines = stories[trip.site];
+  while (trip.beat < storyBeats.length && trip.start + duration * storyBeats[trip.beat] <= state.time) {
+    const index = trip.beat++;
+    addEntry(trip,trip.start + duration * storyBeats[index],lines[index],index === 3 ? 'danger' : 'story');
+  }
+  if (state.time < trip.until) return true;
+  const bonus = workers.reduce((sum,worker) => sum + worker.stats.foraging + worker.stats.endurance,0) / workers.length;
+  trip.failed = random() < Math.max(.01,site.risk - bonus * .006 - (data.reports[trip.site] ? .025 : 0));
+  if (trip.failed) addEntry(trip,trip.until,lines[4],'danger');
+  else {
+    trip.loot = findLoot(state,trip,site,random);
+    addEntry(trip,trip.until,site.story,'loot');
+  }
+  const homes = trip.homes.map(id => state.industry.houses.find(home => home.id === id) ?? HOUSE);
+  if (beginWalk(state,trip,workers,homes,'return',plan)) return true;
+  trip.failed = true;
+  addEntry(trip,state.time,'Обратный путь оказался закрыт. Отряд выбрался без груза.','danger');
+  finishTrip(state,data,trip,workers,site);
+  return false;
+}
+
+export function advanceExpeditions(state, plan, roll, grow, seconds = 0, pace = () => 106) {
+  if (state.trade.sales < EXPEDITION_SALES && !state.exploration) return;
   const data = exploration(state);
   const random = () => roll(state);
-  data.nextSighting ??= state.time + betweenEvents(random);
+  if (state.trade.sales >= EXPEDITION_SALES) data.nextSighting ??= state.time + betweenEvents(random);
   if (data.sighting?.until <= state.time) data.sighting = null;
-  if (!data.sighting && data.nextSighting <= state.time) {
+  if (!data.sighting && data.nextSighting !== null && data.nextSighting <= state.time) {
     const newer = sightings.filter(event => !data.seen.includes(event.id));
     const options = newer.length ? newer : sightings;
     let target = random() * options.reduce((sum,event) => sum + event.weight,0);
@@ -328,38 +449,51 @@ export function advanceExpeditions(state, plan, roll, grow) {
       order.nextAt = state.time + order.hours * 60 * minute;
     }
   }
-  data.active = data.active.filter(trip => {
-    const workers = trip.ids.map(id => state.workers.find(worker => worker.id === id));
-    const site = LANDMARKS[trip.site];
-    if (trip.phase === 'waiting') {
-      if (workers.some(worker => busy(state, worker))) return true;
-      trip.homes = workers.map(worker => homeId(nearestHome(state,worker,undefined,0,true)));
-      const targets = workers.map(() => site);
-      if (beginLeg(state,trip,workers,targets,'outbound',site.minutes,plan)) return true;
-      trip.failed = true;
-      finishTrip(state,data,trip,workers,site,random);
-      return false;
-    }
-    const ratio = Math.min(1,(state.time - trip.start) / (trip.until - trip.start));
-    workers.forEach((worker,index) => progressLeg(worker,trip.legs[index],ratio));
-    if (ratio < 1) return true;
-    if (trip.phase === 'outbound') {
-      const bonus = workers.reduce((sum,worker) => sum + worker.stats.foraging + worker.stats.endurance,0) / workers.length;
-      trip.failed = random() < Math.max(.01,site.risk - bonus * .006 - (data.reports[trip.site] ? .025 : 0));
-      const homes = trip.homes.map(id => state.industry.houses.find(home => home.id === id) ?? HOUSE);
-      if (beginLeg(state,trip,workers,homes,'return',Math.min(5,Math.max(1,site.minutes / 4)),plan)) return true;
-      trip.failed = true;
-    }
-    finishTrip(state,data,trip,workers,site,random);
-    return false;
-  });
+  data.active = data.active.filter(trip => advanceTrip(state,data,trip,
+    trip.ids.map(id => state.workers.find(worker => worker.id === id)),plan,random,seconds,pace));
 }
+
+export function migrateExpeditions(state) {
+  const data = state.exploration;
+  if (!data) return;
+  data.history ??= Object.fromEntries(Object.entries(data.reports).map(([id,report]) => [id,[report]]));
+  for (const trip of data.active) {
+    if (!trip.legs) continue;
+    trip.routes = trip.legs.map(leg => {
+      const elapsed = Math.max(0,(state.time-trip.start)/(trip.until-trip.start));
+      const length = leg.distances.at(-1)*Math.min(1,elapsed);
+      const index = leg.distances.findIndex(distance => distance >= length);
+      const points = leg.points.slice(Math.max(1,index));
+      return {points,index:0};
+    });
+    if (trip.phase === 'return' && !trip.failed) {
+      // Previously all rewards rolled at the doorstep. Finish that roll once.
+      const site = LANDMARKS[trip.site];
+      const random = () => {
+        state.random = (Math.imul(state.random,1664525)+1013904223) >>> 0;
+        return state.random / 4294967296;
+      };
+      trip.loot = findLoot(state,trip,site,random);
+    }
+    trip.log ??= [{at:state.time,text:'Вылазка продолжается по прежнему маршруту.'}];
+    delete trip.legs;
+    delete trip.until;
+  }
+}
+
+const validLoot = loot => loot && Number.isSafeInteger(loot.coins) && loot.coins >= 0 && loot.coins <= 1000
+  && loot.supplies && Object.entries(loot.supplies).every(([key,amount]) => Object.hasOwn(GOODS,key) && Number.isSafeInteger(amount) && amount >= 0 && amount <= 1000)
+  && (loot.seed === undefined || ['potato','beet','carrot','pear','marshBerry'].includes(loot.seed));
+const validLog = log => log === undefined || Array.isArray(log) && log.length <= 16
+  && log.every(entry => Number.isFinite(entry?.at) && typeof entry.text === 'string' && entry.text.length <= 500);
 
 export function validExploration(state) {
   const data = state.exploration;
   if (data === undefined) return true;
   if (!data || !Array.isArray(data.active) || !data.seedStock || !data.discoveries || !data.reports || !data.orders
-    || !Array.isArray(data.seen)
+    || !Array.isArray(data.seen) || data.history && Object.entries(data.history).some(([id,reports]) =>
+      !Object.hasOwn(LANDMARKS,id) || !Array.isArray(reports) || reports.length > historyLimit
+      || reports.some(report => !Array.isArray(report?.workers) || !validLog(report.log)))
     || Object.values(data.seedStock).some(count => !Number.isSafeInteger(count) || count < 0 || count > 1e6)
     || data.sighting && (!Object.hasOwn(sightingInfo,data.sighting.id) || !Number.isFinite(data.sighting.until)
       || data.sighting.trail !== undefined && (!Array.isArray(data.sighting.trail) || data.sighting.trail.length > 16
@@ -369,13 +503,22 @@ export function validExploration(state) {
   const members = new Set();
   for (const trip of data.active) {
     if (!trip || !Object.hasOwn(LANDMARKS,trip.site) || !Array.isArray(trip.ids) || trip.ids.length !== LANDMARKS[trip.site].crew
-      || new Set(trip.ids).size !== trip.ids.length || !['waiting','outbound','return'].includes(trip.phase) || trip.ids.some(id => members.has(id)
+      || new Set(trip.ids).size !== trip.ids.length || !['waiting','outbound','inside','return'].includes(trip.phase) || trip.ids.some(id => members.has(id)
         || !state.workers.some(worker => worker.id === id && worker.expeditionId === trip.id))) return false;
+    if (!validLog(trip.log)) return false;
     for (const id of trip.ids) members.add(id);
-    if (trip.phase !== 'waiting' && (!Number.isFinite(trip.start) || !Number.isFinite(trip.until) || trip.until <= trip.start
-      || trip.legs?.length !== trip.ids.length || trip.homes?.length !== trip.ids.length
-      || trip.legs.some(leg => !Array.isArray(leg.points) || leg.points.length !== leg.distances?.length
-        || !leg.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) || !leg.distances.every(Number.isFinite)))) return false;
+    if (trip.phase === 'waiting') continue;
+    if (!Number.isFinite(trip.start) || trip.homes?.length !== trip.ids.length) return false;
+    if (trip.legs) {
+      if (!Number.isFinite(trip.until) || trip.until <= trip.start || trip.legs.length !== trip.ids.length
+        || trip.legs.some(leg => !Array.isArray(leg.points) || leg.points.length !== leg.distances?.length
+          || !leg.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) || !leg.distances.every(Number.isFinite))) return false;
+    } else if (trip.phase === 'inside') {
+      if (!Number.isFinite(trip.until) || trip.until <= trip.start || !Number.isInteger(trip.beat) || trip.beat < 0 || trip.beat > storyBeats.length) return false;
+    } else if (trip.routes?.length !== trip.ids.length || trip.routes.some(route => !Array.isArray(route?.points)
+      || !Number.isInteger(route.index) || route.index < 0 || route.index > route.points.length
+      || !route.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)))) return false;
+    if (trip.phase === 'return' && !trip.failed && !trip.legs && !validLoot(trip.loot)) return false;
   }
   return state.workers.every(worker => worker.expeditionId === undefined || members.has(worker.id));
 }

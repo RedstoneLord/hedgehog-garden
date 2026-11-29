@@ -291,6 +291,9 @@ export function findRoute(from, to, roads = []) {
   return best;
 }
 
+const renderPaths = new WeakMap();
+export const renderPath = actor => renderPaths.get(actor);
+
 export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
   let remaining = speed * seconds;
   while (remaining > 0 && route.index < route.points.length) {
@@ -299,11 +302,15 @@ export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
     const custom = roads.reduce((level, road) => roadGap(road, actor) < 16 ? Math.max(level, road.level) : level, 0);
     const multiplier = custom === 2 ? 1.85 : custom === 1 || terrainKind(actor) === 'road' ? roadSpeed : 1;
     const travel = Math.min(length, remaining * multiplier);
-    if (travel) onMove?.(travel / multiplier / speed);
-    if (length) {
+    if (travel) {
+      onMove?.(travel / multiplier / speed);
+      if (!renderPaths.has(actor)) renderPaths.set(actor,[{x:actor.x,y:actor.y}]);
       if (Math.abs(point.x - actor.x) > 1) actor.left = point.x < actor.x;
       actor.x += (point.x - actor.x) * travel / length;
       actor.y += (point.y - actor.y) * travel / length;
+      const path = renderPaths.get(actor);
+      if (path.length >= 24) path.shift();
+      path.push({x:actor.x,y:actor.y});
     }
     if (travel < length) return false;
     actor.x = point.x;

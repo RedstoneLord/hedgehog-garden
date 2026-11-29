@@ -40,6 +40,32 @@ test('a supply hedgehog fills independent fruit buffers with an empty customer q
   assert.equal(current.stock.berries,0);
 });
 
+test('a full shelf of slices and incoming jam do not block a pie order', () => {
+  let state = tradingGarden();
+  const stall = state.trade.stalls[0];
+  const capacity = stallCapacity(stall);
+  stall.stock.slices = capacity;
+  state.industry.knownProducts.push('slices','jam','pie');
+  state.industry.stock.pie = 12;
+  stall.spawnAt = 900_000;
+  stall.customers.push({id:state.nextId++,kind:'bobby',gate:0,phase:'queue',x:stall.x,y:stall.y,
+    order:{pie:7,accepted:true,coins:110}});
+  const [worker] = state.workers;
+  Object.assign(worker,{stallId:stall.id,workRole:'restock'});
+  state.industry.tractors.push({trip:{item:'jam',amount:capacity,to:`stall:${stall.id}`}});
+  assert.equal(shelfRoom(state,stall,'jam'),0);
+  assert.equal(shelfRoom(state,stall,'slices'),0);
+  assert.equal(shelfRoom(state,stall,'pie'),capacity);
+  state.industry.tractors.pop();
+  for (let i=0; i < 450 && (state.trade.stalls[0].stock.pie ?? 0) < 7; i++) state = advance(state,100);
+  const counter = state.trade.stalls[0];
+  assert.equal(counter.stock.slices,capacity);
+  assert.ok(counter.stock.pie >= 7);
+  const sold = act(state,'fillOrder',{stallId:stall.id,customerId:counter.customers[0].id});
+  assert.equal(sold.trade.sales,state.trade.sales+1);
+  assert.equal(sold.trade.stalls[0].stock.slices,capacity);
+});
+
 test('competition matches the placement score and lowers actual customer frequency', () => {
   const isolated = tradingGarden();
   const stall = isolated.trade.stalls[0];

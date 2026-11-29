@@ -79,7 +79,7 @@ const buildingGroups = { workshop: 'workshops', mine: 'mines', house: 'houses', 
 
 export function newIndustry() {
   return { unlocked: false, wheatSeeds: 0, stock: {}, houses: [], warehouses: [], workshops: [], mines: [], tractors: [], roads: [],
-    knownProducts: [], knownGoods: [], deliveries: 0, logisticsVersion: 1, priority: {}, paused: {}, reserves:{} };
+    knownProducts: [], knownGoods: [], producedGoods: [], deliveries: 0, logisticsVersion: 1, priority: {}, paused: {}, reserves:{} };
 }
 export const extraHouseCapacity = state => 5 + (hasResearch(state,'expandedBeds') ? 2 : 0) + (hasResearch(state,'rowHousing') ? 2 : 0);
 export const housingCapacity = state => 10 + extraHouseCapacity(state) * state.industry.houses.length
@@ -106,6 +106,11 @@ export function rememberGood(state, key) {
   if (key === 'apples' || !Object.hasOwn(GOODS, key)) return;
   const known = state.industry.knownGoods ??= [];
   if (!known.includes(key)) known.push(key);
+}
+
+export function rememberProduction(state, key) {
+  const goods = state.industry.producedGoods ??= [];
+  if (!goods.includes(key)) goods.push(key);
 }
 
 export function discoveredGoods(state) {
@@ -396,6 +401,7 @@ export const industryActions = {
     if (!state.industry.unlocked || ![4, 8, 20].includes(amount) || state.trade.coins < amount * JAR_PRICE) return false;
     state.trade.coins -= amount * JAR_PRICE;
     adjustStock(state, 'jars', amount);
+    rememberProduction(state,'jars');
     return true;
   },
   buyWheatSeed(state) {
@@ -866,6 +872,7 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       const amount = shop.batch.amount ?? RECIPES[key].amount + Number(state.upgrades.includes('largerBatches'));
       shop.output[key] = (shop.output[key] ?? 0) + amount;
       rememberGood(state, key);
+      rememberProduction(state,key);
       if (GOODS[key].value && !state.industry.knownProducts.includes(key)) state.industry.knownProducts.push(key);
       recordReceipt(state, shop.id, GOODS[key].icon, amount);
       state.xpProgress += amount * 2;
@@ -881,6 +888,7 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       if (jarsToBuy >= jarsNeeded * 3 && state.trade.coins >= jarsToBuy * JAR_PRICE) {
         state.trade.coins -= jarsToBuy * JAR_PRICE;
         adjustStock(state, 'jars', jarsToBuy, nearestHome(state,shop));
+        rememberProduction(state,'jars');
       }
     }
     const porter = available('porter', shop.id);
@@ -1017,6 +1025,7 @@ export function resumeOfflineIndustry(state, savedAt, now) {
       const amount = shop.batch.amount ?? RECIPES[key].amount + Number(state.upgrades.includes('largerBatches'));
       shop.output[key] = (shop.output[key] ?? 0) + amount;
       rememberGood(state,key);
+      rememberProduction(state,key);
       if (GOODS[key].value && !state.industry.knownProducts.includes(key)) state.industry.knownProducts.push(key);
       shop.batch = null;
       available.get(shop).time -= left;
@@ -1042,6 +1051,8 @@ export function validIndustry(industry) {
     && Object.values(industry.paused).every(value => typeof value === 'boolean') && Array.isArray(industry.knownProducts)
     && industry.knownProducts.every(key => PRODUCED_GOODS.includes(key))
     && Array.isArray(industry.knownGoods) && industry.knownGoods.every(key => Object.hasOwn(GOODS, key))
+    && Array.isArray(industry.producedGoods) && industry.producedGoods.length <= Object.keys(GOODS).length
+    && industry.producedGoods.every(key => Object.hasOwn(GOODS,key))
     && Object.entries(buildingGroups).every(([kind, group]) => Array.isArray(industry[group]) && industry[group].every(site => validPoint(site)
       && typeof site.id === 'string' && site.kind === kind && validQty(site.number) && (!isStockSite(site) || site.stock === undefined || validStock(site.stock))))
     && industry.warehouses.every(site => site.extras === undefined || site.extras && !Array.isArray(site.extras)

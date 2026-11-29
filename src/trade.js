@@ -9,7 +9,7 @@ import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurch
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
-import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome, PRODUCED_GOODS, stockCount } from './industry.js';
+import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome, PRODUCED_GOODS, rememberProduction, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
@@ -262,6 +262,8 @@ export function advanceCustomers(state, seconds, random) {
         customer.phase = 'queue';
         if (!state.trade.visitorsSeen.includes(customer.kind)) state.trade.visitorsSeen.push(customer.kind);
         if (CUSTOMERS[customer.kind].unique) state.trade.uniqueSeen.push(customer.kind);
+        queueSize++;
+        return true;
       }
       if (customer.phase === 'queue') {
         const i = queueSize++;
@@ -314,7 +316,7 @@ function completeSale(state, stall, customer, worker) {
   leave(stall,customer);
   advanceScientist(state,stall.id);
   if (state.trade.sales === 1) explain(state, 'firstSale', 'Первая продажа! Монеты можно потратить на полки, вывеску и место для очереди. Продавец-ёжик тоже сможет принимать заказы.');
-  else if (state.trade.sales === 15) explain(state,'expeditions','Пятнадцать продаж! К юго-западу от моста за деревьями виден старый дом. Нажми на него на карте, если хочешь отправить ёжика за находками.');
+  else if (state.trade.sales === 15) explain(state,'expeditions','На дальних тропах теперь можно заметить необычные следы. Некоторые из них ведут к местам для временных вылазок.');
   return true;
 }
 
@@ -473,6 +475,7 @@ function wildHarvest(state, patch, amount = patch?.fruit ?? 0) {
   if (!patch?.fruit || !amount) return 0;
   const taken = Math.min(amount, patch.fruit);
   patch.fruit -= taken;
+  rememberProduction(state,'berries');
   if (!patch.fruit) patch.readyAt = state.time + 145000;
   if (!state.trade.bonusSeed) {
     state.trade.berrySeeds++;

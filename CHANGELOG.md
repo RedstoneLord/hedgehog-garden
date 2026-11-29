@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1 — Rich Experience
+
+- Rebuilt all eight expedition landmarks and gave each a full-screen illustrated scene. Permanent expeditions unlock as the estate produces their supplies. Temporary expeditions open during their map events.
+- Expedition parties walk to the entrance at normal speed, explore off-map for the listed duration, and bring their finds home. Each site keeps a journal of the last five trips, including hazards and failed outings.
+- Map actors now follow route corners when drawn, and moving event scenes continue from their current position when revisited.
+- Each market product has its own shelf, capacity, and incoming delivery reservations.
+
+See the [0.8.1 release notes](versions/0.8.1/RELEASE.md).
+
 ## 0.8.0.1 — Rich Experience
 
 - Removed the dedicated jar-buying job. Staffed workshops and automated factories order jars for their selected recipes. Existing buyers and saved assignments become workshop transport jobs.

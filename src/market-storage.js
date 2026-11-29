@@ -1,27 +1,10 @@
 import { incomingGoods } from './industry.js';
 
-const storageGroup = key => key === 'apples' || key === 'berries' ? key : 'products';
 export const stallCapacity = stall => 240 + stall.levels.shelves * 100;
 
-export function shelfStock(stall, key) {
-  const group = storageGroup(key);
-  return Object.entries(stall.stock).reduce((sum, [item, amount]) => sum + (storageGroup(item) === group ? amount : 0), 0);
-}
-
 export function shelfRoom(state, stall, key, reservations = true) {
-  const group = storageGroup(key);
-  let left = stallCapacity(stall) - shelfStock(stall, key);
-  if (reservations) {
-    for (const job of state.jobs) {
-      if (job.kind === 'restock' && job.stallId === stall.id && job.cargo
-        && storageGroup(job.cargo.key) === group) left -= job.cargo.amount;
-    }
-    const id = `stall:${stall.id}`;
-    const planned = state.workers.flatMap(({ freight }) => freight ? [freight.item,...(freight.more ?? []).map(trip => trip.item)] : []);
-    const items = new Set([...state.industry.tractors.map(({ trip }) => trip?.item),...planned].filter(item => item && storageGroup(item) === group));
-    for (const item of items) left -= incomingGoods(state, id, item);
-  }
-  return Math.max(0, left);
+  const inbound = reservations ? incomingStallGoods(state,stall,key) : 0;
+  return Math.max(0,stallCapacity(stall) - (stall.stock[key] ?? 0) - inbound);
 }
 
 export function incomingStallGoods(state, stall, key) {

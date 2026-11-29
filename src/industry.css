@@ -25,7 +25,7 @@
 .industry-mine, .mountain-item { width: 192px; }
 .mountain-item { pointer-events: none; }
 .industry-house { width: 116px; }
-.industry-tractor { width: 87px; transition: left .09s linear, top .09s linear; }
+.industry-tractor { width: 87px; }
 .tractor-art { position: relative; }
 .tractor-art.mirror { transform: scaleX(-1); }
 .tractor-driver { position: absolute; width: 38%; left: 51%; top: 4%; }

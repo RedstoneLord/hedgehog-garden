@@ -8,11 +8,21 @@ import { beginnerTask } from '../src/tutorial.js';
 import { advanceDialogue } from '../src/hedge-dialogue.js';
 import { OLD_MAP_OFFSET, terrainKind } from '../src/terrain.js';
 import { basketLimit, DEFAULT_STATS, EAST_ORCHARD, fruitCount, GARDEN_RATES, HOUSE, SHOP, shopPrice, SPRINKLER_LIMIT, sprinklerPrice, VARIETIES } from '../src/orchard.js';
-import { distance, findRoute } from '../src/routes.js';
+import { distance, findRoute, followRoute, renderPath } from '../src/routes.js';
 
 const near = { x: 2211.75, y: 1558.625 };
 const far = { x: 2600.25, y: 1353.375 };
 const nextBasket = { x: 2362.5, y: 1637.1 };
+
+test('the render path preserves turns within one movement tick without modifying saves', () => {
+  const actor = {x:0,y:0};
+  const corner = {x:4,y:0};
+  const destination = {x:4,y:8};
+  const route = {points:[corner,destination],index:0};
+  assert.equal(followRoute(actor,route,150,.1),true);
+  assert.deepEqual(renderPath(actor),[{x:0,y:0},corner,destination]);
+  assert.equal(renderPath(structuredClone(actor)),undefined);
+});
 const grow = (game, point) => act(game, 'plant', { point });
 const reap = (game, tree = game.trees[0]) => act(game, 'harvest', { id: tree.id });
 const tick = (game, duration) => {

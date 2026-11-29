@@ -12,47 +12,105 @@ function garden() {
   return act({ ...newGame(42), apples:6000 },'unlock');
 }
 
-test('landmark expeditions unlock at 15 sales, pause regular work, and preserve their party on reload', () => {
+test('landmark expeditions unlock from production, walk at normal pace and log a timed site visit', () => {
   let state = garden();
   const [worker] = state.workers;
-  state.trade.sales = 14;
-  assert.equal(expeditionSites(state).length,0);
-  assert.equal(act(state,'sendExpedition',{site:'ruin',ids:[worker.id]}),state);
-  state.trade.sales = 15;
-  assert.equal(expeditionSites(state).length,5);
+  const send = game => act(game,'sendExpedition',{site:'ruin',ids:[worker.id]});
+  assert.equal(expeditionSites(state).find(site => site.id === 'ruin').locked,true);
+  assert.equal(send(state),state);
+  state.trees.push({id:100,...state.orchards[0].basket,variety:'red',orchardId:state.orchards[0].id,fruit:5,readyAt:0});
+  state = act(state,'harvest',{id:100});
+  assert.equal(expeditionSites(state).find(site => site.id === 'ruin').locked,false);
+  assert.equal(expeditionSites(state).find(site => site.id === 'mill').locked,true);
   const apples = state.apples;
-  state = act(state,'sendExpedition',{site:'ruin',ids:[worker.id]});
+  state = send(state);
   assert.equal(state.apples,apples-LANDMARKS.ruin.provisions.apples);
-  assert.equal(act(state,'sendExpedition',{site:'mill',ids:[worker.id]}),state);
   state = advance(state,85);
   assert.equal(state.exploration.active[0].phase,'outbound');
+  assert.notEqual(state.workers[0].x,worker.x);
+  for (let ticks = 0; state.exploration.active[0].phase === 'outbound' && ticks < 200; ticks++) state = advance(state,100);
+  assert.equal(state.exploration.active[0].phase,'inside');
+  assert.ok(state.time < 20_000);
+  const atEntrance = {x:state.workers[0].x,y:state.workers[0].y};
+  const timeAtEntrance = state.time;
+  state = advance(state,140_000);
+  assert.equal(state.exploration.active[0].log.length,5);
+  assert.deepEqual({x:state.workers[0].x,y:state.workers[0].y},atEntrance);
   state = importGame(encodeSave(state));
+  assert.equal(state.exploration.active[0].until,timeAtEntrance+LANDMARKS.ruin.minutes*60_000);
   assert.equal(state.exploration.active[0].ids[0],worker.id);
   assert.equal(state.jobs.some(job => job.workers.includes(worker.id)),false);
   state.time = state.exploration.active[0].until;
-  advanceExpeditions(state,routeTo,()=>.9);
+  advanceExpeditions(state,routeTo,()=>.9,undefined,.1);
   assert.equal(state.exploration.active[0].phase,'return');
-  state.time = state.exploration.active[0].until;
-  advanceExpeditions(state,routeTo,()=>.9);
+  assert.equal(state.exploration.active[0].loot.seed,'carrot');
+  assert.equal(state.apples,apples-LANDMARKS.ruin.provisions.apples);
+  state = importGame(encodeSave(state));
+  state.time += 30_000;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,30);
   assert.equal(state.workers[0].expeditionId,undefined);
   assert.equal(state.workers[0].workRole,worker.workRole);
   assert.equal(state.exploration.seedStock.carrot,2);
   assert.equal(state.apples,apples-LANDMARKS.ruin.provisions.apples+LANDMARKS.ruin.supplies.apples);
+  assert.equal(state.exploration.history.ruin.length,1);
+  assert.equal(state.exploration.reports.ruin.log.at(-1).kind,'arrival');
 });
 
-test('a failed expedition keeps its supply cost and sends its hedgehogs to recover', () => {
+test('a failed expedition records dangers, gains no loot and sends its hedgehogs to recover', () => {
   let state = garden();
-  state.trade.sales = 15;
+  state.industry.producedGoods.push('apples');
   state = act(state,'sendExpedition',{site:'ruin',ids:[state.workers[0].id]});
   const spent = state.apples;
-  advanceExpeditions(state,routeTo,()=>0);
+  advanceExpeditions(state,routeTo,()=>0,undefined,60);
   state.time = state.exploration.active[0].until;
-  advanceExpeditions(state,routeTo,()=>0);
-  state.time = state.exploration.active[0].until;
-  advanceExpeditions(state,routeTo,()=>0);
+  advanceExpeditions(state,routeTo,()=>0,undefined,.1);
+  state.time += 60_000;
+  advanceExpeditions(state,routeTo,()=>0,undefined,60);
   assert.ok(state.workers[0].sleepUntil > state.time);
   assert.equal(state.exploration.reports.ruin.lost,true);
+  assert.ok(state.exploration.reports.ruin.log.filter(entry => entry.kind === 'danger').length >= 2);
   assert.equal(state.apples,spent);
+});
+
+test('live event provides temporary access and an active party and its log survive the event', () => {
+  let state = garden();
+  state = act(state,'recruit');
+  state.trade.berries = 50;
+  state.industry.stock.compote = 10;
+  const send = game => act(game,'sendExpedition',{site:'monolith',ids:game.workers.map(worker => worker.id)});
+  assert.equal(send(state),state);
+  state.trade.sales = 15;
+  advanceExpeditions(state,routeTo,()=>.5);
+  state.exploration.sighting = {id:'monolith',roll:1,until:300,start:0};
+  state = send(state);
+  assert.equal(expeditionSites(state).find(site => site.id === 'monolith').active,true);
+  state.time = 1000;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,100);
+  assert.equal(state.exploration.active[0].phase,'inside');
+  assert.equal(state.exploration.sighting,null);
+  state.time = state.exploration.active[0].until;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,.1);
+  state.time += 100_000;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,100);
+  assert.equal(expeditionSites(state).find(site => site.id === 'monolith').archived,true);
+  assert.equal(importGame(encodeSave(state)).exploration.history.monolith.length,1);
+});
+
+test('0.8.0 expedition saves resume the remaining route at normal walking speed', () => {
+  const state = garden();
+  const [worker] = state.workers;
+  const site = LANDMARKS.ruin;
+  worker.expeditionId = 99;
+  delete state.industry.producedGoods;
+  state.exploration = {active:[{id:99,site:'ruin',ids:[worker.id],phase:'outbound',start:0,until:300000,homes:['house'],
+    legs:[{points:[{x:worker.x,y:worker.y},{x:site.x,y:site.y}],distances:[0,750]}]}],reports:{},discoveries:{},seedStock:{},orders:{},seen:[]};
+  const restored = importGame(encodeSave(state));
+  const [trip] = restored.exploration.active;
+  assert.equal(trip.legs,undefined);
+  assert.equal(trip.routes.length,1);
+  assert.ok(restored.industry.producedGoods.includes('apples'));
+  advanceExpeditions(restored,routeTo,()=>.9,undefined,30);
+  assert.equal(trip.phase,'inside');
 });
 
 test('rare sightings use one active slot and a tournament pays its prize once', () => {

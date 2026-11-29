@@ -15,10 +15,10 @@ import {
 
 import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
 
-import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, returnWorkerFreight, validIndustry } from './industry.js';
+import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, rememberProduction, returnWorkerFreight, stockCount, validIndustry } from './industry.js';
 import { soilRate } from './siting.js';
 import { RECEIPT_DURATION, recordReceipt, restoreReceipts } from './resource-receipts.js';
-import { advanceExpeditions, expeditionActions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
+import { advanceExpeditions, expeditionActions, migrateExpeditions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
 import { decodeSave, validEstateStock } from './save-format.js';
 import { recordWork } from './worker-records.js';
 
@@ -453,7 +453,10 @@ function deposit(state, cargo, orchardId, worker, home = HOUSE) {
 function pick(state, tree, amount) {
   const taken = Math.min(amount, tree.fruit);
   tree.fruit -= taken;
-  if (taken) tree.pulse = { at: state.time, id: state.nextId++ };
+  if (taken) {
+    tree.pulse = { at: state.time, id: state.nextId++ };
+    rememberProduction(state, VARIETIES[tree.variety].good ?? ({berry:'berries',wheat:'wheat'}[tree.variety] ?? 'apples'));
+  }
   if (!tree.fruit) tree.readyAt = isFieldCrop(tree.variety) ? null : state.time + regrowthTime(state, tree);
   return taken;
 }
@@ -1260,7 +1263,8 @@ export function advance(state, elapsed) {
     if (!riverDry(next)) startCropGrowth(next,tree);
   },(worker,job) => uniqueWork(next,worker,job));
   advanceIndustry(next, elapsed / 1000, deposit, (actor, target) => planGardenWalk(next, actor, target));
-  advanceExpeditions(next, (actor,target) => planGardenWalk(next,actor,target),random,tree => startCropGrowth(next,tree));
+  advanceExpeditions(next,(actor,target) => planGardenWalk(next,actor,target),random,tree => startCropGrowth(next,tree),elapsed / 1000,
+    worker => speed(next,worker));
   advanceDevelopment(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), () => generateWorker(next),
     assignment => applyPresetAssignment(next,assignment), worker => staminaLimit(next,worker));
   const staminaBefore = new Map(state.workers.map(worker => [worker.id,worker.stamina]));
@@ -1418,10 +1422,17 @@ function readGame(raw, legacy) {
       state.shelvesLevel ??= 0;
       state.forestSeeds ??= 0;
       state.trade ??= newTrade();
+      const trackProduction = Array.isArray(state.industry?.producedGoods);
       state.industry = { ...newIndustry(), logisticsVersion: 0, ...state.industry };
       if (!validIndustry(state.industry) || !validEstateStock(state) || !validScientist(state.scientist) || !validResearch(state.research) || !validExploration(state)
         || state.research && state.scientist?.stage !== 'complete') return null;
       if (!migrateLogistics(state)) return null;
+      if (!trackProduction) {
+        for (const key of Object.keys(GOODS)) if (stockCount(state,key) > 0 || state.industry.knownGoods.includes(key)
+          || state.industry.knownProducts.includes(key) || state.industry.workshops.some(shop => shop.output[key] > 0)) rememberProduction(state,key);
+        if (state.unlocked) rememberProduction(state,'apples');
+      }
+      migrateExpeditions(state);
       const workshopsById = new Set(state.industry.workshops.map(shop => shop.id));
       for (const worker of [...state.workers,state.recruitOffer,...(state.lodge?.waiting ?? []).map(entry => entry.worker)].filter(Boolean)) {
         if (worker.workRole === 'buyer') {

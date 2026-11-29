@@ -69,8 +69,8 @@ svg { display: block; }
 .basket-item { width: 54px; }
 .basket-motion > svg { width: 100%; }
 .basket-label { position: absolute; top: 98%; color: #ffe4ae; background: #64543e; padding: 2px 4px; font-size: 12px; border: 1px solid #a88552; }
-.worker-item { width: 60px; transform: translate(calc(-50% + var(--offset)), -82%); transition: left .09s linear, top .09s linear; }
-.worker-marker { position: absolute; width: 23px; height: 23px; transform: translate(calc(-50% + var(--offset)), calc(-100% - 34px)); transition: left .09s linear, top .09s linear; pointer-events: none; }
+.worker-item { width: 60px; transform: translate(-50%, -82%); }
+.worker-marker { position: absolute; width: 23px; height: 23px; transform: translate(-50%, calc(-100% - 34px)); pointer-events: none; }
 .worker-marker svg { width: 100%; filter: drop-shadow(1px 2px #35292f80); animation: marker-bob 1.2s steps(2,end) infinite; }
 @keyframes marker-bob { 50% { transform: translateY(-4px); } }
 .favorite-worker::before { background: #ece092a6; box-shadow: 0 0 0 2px #7c8658; }
@@ -453,7 +453,7 @@ svg { display: block; }
 .house-entrance .basket-label { display: flex; align-items: center; gap: 5px; padding: 4px 6px; }
 .house-entrance .basket-label .glyph { width: 14px; height: 14px; }
 @keyframes house-arrival { 45% { filter: brightness(1.3); transform: scale(1.035); } }
-.manual-carrier { width: 41px; pointer-events: none; transition: left .09s linear, top .09s linear; animation: courier-hop 430ms steps(1,end) infinite; }
+.manual-carrier { width: 41px; pointer-events: none; animation: courier-hop 430ms steps(1,end) infinite; }
 @keyframes courier-hop { 50% { margin-top: -3px; } }
 .carrying-basket { position: absolute; width: 31px; bottom: 16%; right: -5px; pointer-events: none; }
 .basket-ready .basket-label { color: #332634; background: #eac677; border-color: #fff0b6; }

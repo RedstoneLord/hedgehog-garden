@@ -14,7 +14,8 @@ import { HedgeProfile, HedgeProfileHeader } from './hedge-profile.jsx';
 import { Tooltip, TooltipProvider } from './tooltip.jsx';
 import { basketLimit, berryBounds, EAST_ORCHARD, EXPEDITION_CROPS, FOREST_ORCHARD, fruitCount, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, orchardName, SHOP, shopLevel, shopPrice, SPRINKLER_LIMIT, SPRINKLER_RADIUS, sprinklerPrice, START_ORCHARD, STAT_INFO, STOREHOUSE, VARIETIES, WORK_ROLE_ICONS } from './orchard.js';
 import { CUSTOMERS } from './customers.js';
-import { distance } from './routes.js';
+import { distance, renderPath } from './routes.js';
+import { useMapMotion } from './map-motion.jsx';
 import { farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
 import { BerryBushArt, CustomerSprite, MarketStallArt } from './trade-art.jsx';
 import { MarketScreen } from './market-screen.jsx';
@@ -157,14 +158,16 @@ function WorkerSpeech({ quote, workerId }) {
 function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) {
   const { kind } = item;
   const base = { ...xy(item), zIndex: Math.round(item.y - WORLD.y) };
+  const actor = useMapMotion(item);
+  const marker = useMapMotion({...item,motion:selected ? item.motion : null});
   if (kind === 'mountain') return <div className="map-item mountain-item" style={base}><MountainArt/></div>;
   if (kind === 'industry') {
     const site = item.site;
-    const driver = state.workers.find(worker => worker.id === site.trip?.driverId);
+    const driver = state.workers.find(worker => worker.id === item.riderId);
     const label = industryStationName(site);
     const operator = state.workers.find(worker => worker.id === (site.batch?.workerId ?? site.minerId)
       && distance(worker, site) < 28);
-    return <button type="button" className={`map-item industry-item industry-${site.kind}`} style={base} data-tutorial-highlight={guided || undefined}
+    return <button ref={actor} type="button" className={`map-item industry-item industry-${site.kind}`} style={base} data-tutorial-highlight={guided || undefined}
       aria-label={`${site.kind === 'house' ? 'Открыть хозяйство' : 'Открыть'}: ${label} ${site.number}`} onClick={event => handlers.industry(event, site)}>
       <IndustryArt site={site} driver={driver} operator={operator}/><span className="basket-label">{label} {site.number}</span>
       {driver && <WorkerSpeech quote={state.quote} workerId={driver.id}/>}
@@ -185,8 +188,8 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   </button>;
   if (kind === 'customer') {
     const customer = CUSTOMERS[item.person];
-    return <Tooltip label={customer.name}><div className="map-item market-actor" style={base}
-      role="img" aria-label={customer.name}><CustomerSprite look={customer.look} walking={item.phase !== 'queue'} left={item.left}/></div></Tooltip>;
+    return <Tooltip label={customer.name}><div ref={actor} className="map-item market-actor" style={base}
+      role="img" aria-label={customer.name}><CustomerSprite look={customer.look} walking={Boolean(item.motion)} left={item.left}/></div></Tooltip>;
   }
   if (kind === 'water') return <button type="button" className="map-item pixel-button mini water-point" style={base}
     aria-label="Набрать воду у реки" onClick={event => handlers.water(event,item)}>{icon('water','Набрать воду')}
@@ -242,16 +245,14 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
       <span className="basket-label">{canOpen ? icon('table', 'Хозяйство') : 'Дом'}</span>
     </House>;
   }
-  if (kind === 'manual') return <div className="map-item manual-carrier" style={base} role="img" aria-label="Корзина направляется к дому"><BasketArt level={item.level}/></div>;
+  if (kind === 'manual') return <div ref={actor} className="map-item manual-carrier" style={base} role="img" aria-label="Корзина направляется к дому"><BasketArt level={item.level}/></div>;
   const job = state.jobs.find(task => task.workers.includes(item.id));
-  const pairIndex = job?.workers.indexOf(item.id) ?? 0;
   const hauling = job?.kind === 'delivery' && ['haul','unload'].includes(job.phase) || job?.kind === 'restock' && job.phase === 'stall' || job?.kind === 'forage' && job.phase === 'return';
   const resting = item.sleepUntil !== null;
-  const walking = job && !['pick','load','unload','serve'].includes(job.phase);
-  const offset = job?.workers.length > 1 ? (pairIndex ? 11 : -11) : (!job && !resting ? ((item.order % 5) - 2) * 12 : 0);
+  const walking = Boolean(item.motion);
   const counter = !mode && item.workRole === 'vendor' && stallById(state, item.stallId);
   const atCounter = counter && distance(item, counter) < 55;
-  return <><button type="button" className={`map-item worker-item${state.favorites.includes(item.id) ? ' favorite-worker' : ''}`} style={{ ...base, '--offset': `${offset}px` }}
+  return <><button ref={actor} type="button" className={`map-item worker-item${state.favorites.includes(item.id) ? ' favorite-worker' : ''}`} style={base}
     aria-label={atCounter ? 'Открыть торговую лавку' : `Осмотреть ёжика: ${item.name}${resting ? '. Спит' : ''}`}
     aria-pressed={atCounter ? undefined : selected} onClick={event => atCounter ? handlers.market(event, { stallId: counter.id }) : handlers.worker(event, item)}>
     <HedgeSprite hedge={item} walking={Boolean(walking)} sleeping={resting}/>
@@ -262,7 +263,7 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     {job?.load > 0 && <Glyph name={EXPEDITION_CROPS[job.variety]?.icon ?? (['gold', 'berry', 'wheat'].includes(job.variety) ? job.variety : 'apple')} className="carrying"/>}
     {resting && <SleepLetters className="world-sleep"/>}
     <WorkerSpeech quote={state.quote} workerId={item.id}/>
-  </button>{selected && <span className="worker-marker" style={{ ...xy(item), zIndex: WORLD.height + 5, '--offset': `${offset}px` }} aria-hidden="true"><WorkerMarker/></span>}</>;
+  </button>{selected && <span ref={marker} className="worker-marker" style={{ ...xy(item), zIndex: WORLD.height + 5 }} aria-hidden="true"><WorkerMarker/></span>}</>;
 }
 
 const PlantSprite = memo(function PlantSprite({ id, x, y, variety, fruit, dry, grafted, clearing, animation, onTree, guided }) {
@@ -337,7 +338,13 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   }
   const accountStall = scientistStall(state);
   const scientistWaiting = state.scientist?.stage === 'offered' || scientistReady(state);
-  const driving = new Set(state.industry.tractors.map(tractor => tractor.trip?.driverId));
+  const workersById = new Map(state.workers.map(worker => [worker.id,worker]));
+  const riders = new Map(state.industry.tractors.flatMap(tractor => {
+    const driver = workersById.get(tractor.trip?.driverId);
+    return driver && !driver.refueling && !driver.fuelCan && distance(driver,tractor) < 1 ? [[tractor.id,driver.id]] : [];
+  }));
+  const driving = new Set(riders.values());
+  const exploring = new Set(state.exploration?.active.filter(trip => trip.phase === 'inside').flatMap(trip => trip.ids));
   const workingInside = new Map([
     ...state.industry.workshops.filter(site => site.batch?.workerId).map(site => [site.batch.workerId, site]),
     ...state.industry.mines.filter(site => site.mineAt && site.minerId).map(site => [site.minerId, site]),
@@ -362,10 +369,10 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
     ...COAL_SITES.flatMap((peak, index) => state.industry.mines.some(mine => distance(peak, mine) < 1) ? [] : [
       { ...peak, id: `mountain-${index}`, kind: 'mountain' },
     ]),
-    ...industryStations(state).map(site => ({ ...site, site, kind: 'industry' })),
+    ...industryStations(state).map(site => ({ ...site, site, motion:renderPath(site), riderId:riders.get(site.id), kind: 'industry' })),
     ...researchSites(state).map(site => ({ ...site, site, kind:'research-site' })),
     ...state.trade.stalls.map((stall,index) => ({ ...stall, scientist: scientistWaiting && accountStall?.id === stall.id, kind:'stall', ordinal:index+1, stallId:stall.id, id:`stall-${stall.id}` })),
-    ...state.trade.stalls.flatMap(stall => stall.customers.map(customer => ({ ...customer, kind:'customer', person:customer.kind, id:`customer-${customer.id}` }))),
+    ...state.trade.stalls.flatMap(stall => stall.customers.map(customer => ({ ...customer, motion:renderPath(customer), kind:'customer', person:customer.kind, id:`customer-${customer.id}` }))),
     ...state.trade.wild.map(patch => ({ ...patch, kind:'wild' })),
     ...waterPoints.values(),
     ...state.flowers.map(item => ({ ...item, kind: 'flower' })),
@@ -386,10 +393,10 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
     { ...HOUSE, id: 'house', kind: 'house' },
     ...(state.shelvesLevel > 0 ? [{ x: HOUSE.x + 63, y: HOUSE.y + 26, id: 'crate-rack', kind: 'crate-rack', level: state.shelvesLevel }] : []),
     ...(state.upgrades.includes('pantry') ? [{ ...STOREHOUSE, id: 'storage', kind: 'storage' }] : []),
-    ...state.jobs.filter(job => job.kind === 'manual').map(job => ({ ...job.carrier, id: `courier-${job.id}`, kind: 'manual', level: orchardsById[job.orchardId]?.basketLevel })),
-    ...state.workers.filter(worker => !driving.has(worker.id)
+    ...state.jobs.filter(job => job.kind === 'manual').map(job => ({ ...job.carrier, motion:renderPath(job.carrier), id: `courier-${job.id}`, kind: 'manual', level: orchardsById[job.orchardId]?.basketLevel })),
+    ...state.workers.filter(worker => !exploring.has(worker.id) && !driving.has(worker.id)
       && (!workingInside.has(worker.id) || distance(worker, workingInside.get(worker.id)) >= 28))
-      .map((item, order) => ({ ...item, kind: 'worker', order })),
+      .map(item => ({ ...item, motion:renderPath(item), kind: 'worker' })),
   ];
   const ghost = mode && hover;
   const variety = plantingVariety[mode];
@@ -484,9 +491,9 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
             <SightingArt event={event} worker={shadowTarget}/>
           </div>)}
         {expeditionSites(state).filter(onScreen).map(site => <button key={site.id} type="button"
-          className={`map-item landmark-item${site.event ? ' temporary' : ''}${state.exploration?.active.some(trip => trip.site === site.id) ? ' active' : ''}`}
+          className={`map-item landmark-item${site.event ? ' temporary' : ''}${site.active ? ' active' : ''}${site.locked && !site.active ? ' locked' : ''}`}
           style={{ ...xy(site), zIndex:site.y - WORLD.y }} onClick={event => guard(onLandmark)(event,site.id)}>
-          <LandmarkArt kind={site.kind}/><span className="basket-label">{site.name}</span>
+          <LandmarkArt kind={site.kind}/><span className="basket-label">{site.locked && !site.active && <Glyph name={site.archived ? 'table' : 'lock'}/>} {site.name}</span>
         </button>)}
         {state.trade.sales >= EXPEDITION_SALES && (state.exploration?.mushroomsAt ?? 0) <= state.time && onScreen(mushroomSpot) &&
           <button type="button" className="map-item forest-mushrooms" style={{ ...xy(mushroomSpot),zIndex:mushroomSpot.y-WORLD.y }}
