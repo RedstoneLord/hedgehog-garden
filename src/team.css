@@ -28,3 +28,15 @@
   .team-layout:has(.team-worker) .team-side { order:initial; }
   .team-panel .pixel-button { min-height:38px; }
 }
+.work-board { background:radial-gradient(ellipse at 20% 0%,#4b4f3d,#2e2536 75%); }
+.work-board-panel { margin:16px auto; padding:13px; width:min(1200px,calc(100% - 28px)); }
+.work-board-controls { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.work-board-controls > * { flex:1 1 150px; }
+.work-board-table { overflow:auto; }
+.work-board-table table { width:100%; text-align:right; border-collapse:collapse; }
+.work-board-table :is(th,td) { padding:6px 9px; border-bottom:1px solid #8f705b; }
+.work-board-table th:first-child { text-align:left; }
+.work-board-table th button { border:0; background:none; padding:0; color:#f6d29d; }
+.work-board-table th[aria-sort="descending"] { background:#59394d; }
+.work-board-table th > span { display:flex; gap:6px; align-items:center; }
+.work-board-table .hedge-sprite { width:31px; flex:none; }

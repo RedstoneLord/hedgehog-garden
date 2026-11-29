@@ -287,7 +287,7 @@ test('late infrastructure supports an 18-hedgehog preset and a simulated power c
   assert.equal(workerWorkplace(state.workers[0]),state.orchards[0].id);
 });
 
-test('site perks improve lab throughput and generator repairs without requiring new recruits', () => {
+test('Ровный Ток powers an occupied lab while the generator is broken and protects it after repairs', () => {
   let state = withResearch();
   state = act(state,'recruit');
   const [operator,researcher] = state.workers;
@@ -299,10 +299,13 @@ test('site perks improve lab throughput and generator repairs without requiring 
   adjustStock(state,'coal',8);
   advanceResearch(state,7,null,()=>{});
   assert.equal(generator.broken,true);
-  advanceResearch(state,1,null,()=>{});
+  assert.equal(lab.power,1);
+  advanceResearch(state,3,null,()=>{});
   assert.equal(generator.broken,false);
   assert.equal(stockCount(state,'coal'),0);
   assert.equal(state.research.rp,0);
+  generator.wear = 269.9;
   advanceResearch(state,11,null,()=>{});
   assert.equal(state.research.rp,1);
+  assert.equal(generator.broken,false);
 });

@@ -17,7 +17,8 @@ export function shelfRoom(state, stall, key, reservations = true) {
         && storageGroup(job.cargo.key) === group) left -= job.cargo.amount;
     }
     const id = `stall:${stall.id}`;
-    const items = new Set(state.industry.tractors.map(({ trip }) => trip?.item).filter(item => item && storageGroup(item) === group));
+    const planned = state.workers.flatMap(({ freight }) => freight ? [freight.item,...(freight.more ?? []).map(trip => trip.item)] : []);
+    const items = new Set([...state.industry.tractors.map(({ trip }) => trip?.item),...planned].filter(item => item && storageGroup(item) === group));
     for (const item of items) left -= incomingGoods(state, id, item);
   }
   return Math.max(0, left);
@@ -30,7 +31,7 @@ export function incomingStallGoods(state, stall, key) {
 
 export function stallStockTarget(state, stall, key, requested = 0) {
   if (stall.stocking === false) return requested;
-  const buffer = key === 'apples' ? 100 : key === 'berries' ? state.trade.berryKnown ? 60 : 0
-    : state.industry.knownProducts.includes(key) ? 8 : 0;
+  const buffer = key === 'apples' || (key === 'berries' && state.trade.berryKnown) || state.industry.knownProducts.includes(key)
+    ? stallCapacity(stall) : 0;
   return Math.max(requested, buffer);
 }

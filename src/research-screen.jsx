@@ -9,7 +9,7 @@ import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDemand, sc
 import { trainingCost } from './development.js';
 import { GOODS, stockCount, housingCapacity } from './industry.js';
 import { STAT_INFO } from './orchard.js';
-import { chargeCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchBlocked, researchSite, researchSites, stationLabel } from './research.js';
+import { chargeCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchBlocked, researchPointCost, researchSite, researchSites, stationLabel } from './research.js';
 import { perkDescription, PERKS, workerPerks } from './perks.js';
 import { availablePerkJobs } from './job-advice.jsx';
 import { workplaces } from './game.js';
@@ -75,7 +75,8 @@ function ResearchGraph({ state, selected, select }) {
   </div>;
 }
 function ProjectDetails({ state, selected, dispatch }) {
-  const [name,branch,,requires,rp,coins,materials,description] = PROJECTS[selected];
+  const [name,branch,,requires,,coins,materials,description] = PROJECTS[selected];
+  const rp = researchPointCost(state,selected);
   return <section className="pixel-window research-card">
     <h3><Glyph name={branchIcons[branch]}/> {name}</h3>
     <p>{description}</p>
@@ -95,6 +96,32 @@ function ProjectDetails({ state, selected, dispatch }) {
       <button type="button" disabled={researchBlocked(state,selected)} className="pixel-button" onClick={() => dispatch('buyResearch',{key:selected})}>Изучить</button>
     </>}
   </section>;
+}
+
+function LabWorkbench({ state, selected }) {
+  const completed = state.research?.projects.length ?? 0;
+  const assistant = researchSites(state).find(site => site.assistantProject)?.assistantProject;
+  const material = Object.keys(PROJECTS[selected][6])[0];
+  return <div className="lab-workbench pixel-window">
+    <svg viewBox="0 0 144 60" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="#30394b" d="M0 0h144v60H0z"/>
+      <path fill="#465463" d="M3 6h138v22H3zM0 44h144v16H0z"/>
+      <path fill="#283343" d="M13 11h37v18H13zm81 0h35v18H94z"/>
+      <path fill="#728798" d="M17 15h29v11H17zm81 0h27v11H98z"/>
+      <path fill="#536775" d="M26 13h3v15h-3zM109 13h3v15h-3z"/>
+      <path fill="#57404a" d="M5 39h134v7H5zm9 6h5v13h-5zm110 0h5v13h-5z"/>
+      <path fill="#bf936c" d="M8 36h128v6H8z"/>
+      <path fill="#d9b692" d="M10 36h124v2H10z"/>
+      <path fill="#d7c79a" d="M57 26h29v9H57zM62 22h21v4H62z"/>
+      <path fill="#776987" d="M62 28h16v1H62zm0 3h18v1H62z"/>
+      {completed >= 2 && <path fill="#a5c9b0" d="M18 31h3v-6h5v6h3v5H18zm11 0h3v-8h5v8h3v5H29z"/>}
+      {completed >= 5 && <path fill="#dda87a" d="M105 24h2v-8h4v8h4v10h-10zm10 7h11v5h-11z"/>}
+      {completed >= 9 && <path fill="#d9ca7a" d="M70 1h3v6h8v4H62V7h8zM68 12h7v3h-7z"/>}
+      {completed >= 9 && <path fill="#fff2b0" opacity=".3" d="M62 12h19l11 25H51z"/>}
+    </svg>
+    {material && <span className="lab-specimen" aria-label={GOODS[material].label}><Glyph name={GOODS[material].icon}/></span>}
+    {assistant && <div className="lab-assistant"><HedgeSprite hedge={{quills:0,skin:0,left:true}}/><span>Копия исследует «{PROJECTS[assistant][0]}»</span></div>}
+  </div>;
 }
 
 function ChallengeDesk({ state, dispatch, stationId }) {
@@ -285,7 +312,7 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
       </nav>
       {tab === 'tree' && <div className="research-layout">
         <ResearchGraph state={state} selected={selected} select={setSelected}/>
-        <div><GameSelect label="Проект" value={selected} options={options(Object.entries(PROJECTS).map(([id,data]) => [id,`${RESEARCH_BRANCHES[data[1]]} · ${data[0]}`]))} onChange={setSelected}/>
+        <div><LabWorkbench state={state} selected={selected}/><GameSelect label="Проект" value={selected} options={options(Object.entries(PROJECTS).map(([id,data]) => [id,`${RESEARCH_BRANCHES[data[1]]} · ${data[0]}`]))} onChange={setSelected}/>
           <ProjectDetails state={state} selected={selected} dispatch={dispatch}/></div>
       </div>}
       {tab === 'manual' && <ChallengeDesk state={state} dispatch={dispatch}/>}

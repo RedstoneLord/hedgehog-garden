@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 — Rich Experience (development preview)
+
+- Added landmark expeditions after 15 sales, with an extended river and colder mountain terrain.
+- Added new crops and expedition loot, research recipes, a lab workbench, and limited researched offline production.
+- Added estate-wide delivery, driving-time fuel costs, larger tractor loads, concurrent basket trips, and a sortable worker activity board.
+- Updated unique perks, market stocking and service, farm and hiring price curves, workshop purchasing, and existing save import.
+- Added Эндрю Джеффри Фредерикс, new hedgehog names, and a rotation of 23 rare map events.
+
+See the [0.8.0 development notes](versions/0.8.0/RELEASE.md).
+
 ## 0.7.2.4
 
 - Moved Картошка’s goals to the bottom-right corner. Removed the main map’s stall shortcut, audio toggles, and camera buttons.

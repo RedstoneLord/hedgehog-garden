@@ -17,6 +17,7 @@ export const looks = {
   traveler: { skin:'#9e634b', light:'#d0926a', shade:'#7d493d', hair:'#382b31', glint:'#795649', coat:'#70658b', seam:'#a3899d', hat:'cap', eyes:'#352e43' },
   baker: { skin:'#ca9178', light:'#efb99a', shade:'#a56559', hair:'#8d5547', glint:'#bc8064', coat:'#8b5861', seam:'#d09b84', hat:'linen', eyes:'#57455a' },
   teacher: { skin:'#bd836c', light:'#e8ac8e', shade:'#985e59', hair:'#45333f', glint:'#805b63', coat:'#58668b', seam:'#8e9eb8', glasses:true, hairStyle:'bob', eyes:'#46566b' },
+  fredericks: { skin:'#ce987a', light:'#efb99a', shade:'#a26856', hair:'#705445', glint:'#b38b67', coat:'#36343a', seam:'#805663', hairStyle:'curls', beardStyle:'stubble', outfit:'jacket', face:'square', eyes:'#55625a', narrowEyes:true },
   porter: { skin:'#ae7254', light:'#d78f68', shade:'#814737', hair:'#42342f', glint:'#805645', coat:'#704240', seam:'#ad7158', hat:'brim', mustache:true, eyes:'#343a39' },
   dean: { skin:'#d8a08a', light:'#f1c6ab', shade:'#ad6f60', hair:'#765748', glint:'#b38f77', coat:'#777b73', seam:'#a4a79a', suit:true, tie:'#49606b', hairStyle:'receding', face:'oval', eyes:'#566a61' },
   lecturer: { skin:'#c49176', light:'#eeb39a', shade:'#9c6257', hair:'#422e2b', glint:'#6f4c40', coat:'#667e92', seam:'#96a7aa', beard:true, suit:true, hairStyle:'swept', eyes:'#4c5256' },
@@ -160,6 +161,11 @@ export const faces = {
 };
 
 export const beardStyles = {
+  stubble: {
+    outline: 'M13 23h2v4h3v2h3v-2h5v2h3v-3h2v5h-2v2h-3v2h-8v-2h-3v-3h-2z',
+    texture: 'M16 29h2v2h-2zM20 32h3v2h-3zM27 29h2v2h-2z',
+    color: '#8a6250', highlight: '#b58066', map: 'M5 6h1v2h5V6h1v3h-2v1H7V9H5z',
+  },
   copper: {
     outline: 'M13 23h2v4h4v-2h7v2h4v-4h2v6h2v7h-2v3h-4v3H17v-2h-4v-4h-2v-7h2z',
     texture: 'M14 29h3v3h2v3h-2v2h-2v-3h-1zM20 31h2v4h2v4h-3v-3h-1zM27 29h4v4h-2v4h-3v-3h1z',

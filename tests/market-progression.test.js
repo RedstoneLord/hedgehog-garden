@@ -25,12 +25,12 @@ test('a supply hedgehog fills independent fruit buffers with an empty customer q
   assert.equal(shelfRoom(state, stall, 'apples'), 0);
   assert.equal(shelfRoom(state, stall, 'berries'), stallCapacity(stall));
   state = act(state, 'assignWorkplace', { id:worker.id, place:`stall:${stall.id}` });
-  for (let i = 0; i < 650 && state.trade.stalls[0].stock.berries < 60; i++) state = advance(state, 100);
+  for (let i = 0; i < 650 && state.trade.stalls[0].stock.berries < 150; i++) state = advance(state, 100);
   let current = state.trade.stalls[0];
   assert.deepEqual(current.customers, []);
   assert.equal(current.stock.apples, stallCapacity(stall));
-  assert.equal(current.stock.berries, 60);
-  assert.equal(state.trade.berries, 90);
+  assert.equal(current.stock.berries, 150);
+  assert.equal(state.trade.berries, 0);
 
   state = act(state,'toggleStallStocking',{ stallId:stall.id });
   state = act(state,'returnStock',{ stallId:stall.id });

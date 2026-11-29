@@ -291,7 +291,7 @@ export function findRoute(from, to, roads = []) {
   return best;
 }
 
-export function followRoute(actor, route, speed, seconds, roads = []) {
+export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
   let remaining = speed * seconds;
   while (remaining > 0 && route.index < route.points.length) {
     const point = route.points[route.index];
@@ -299,6 +299,7 @@ export function followRoute(actor, route, speed, seconds, roads = []) {
     const custom = roads.reduce((level, road) => roadGap(road, actor) < 16 ? Math.max(level, road.level) : level, 0);
     const multiplier = custom === 2 ? 1.85 : custom === 1 || terrainKind(actor) === 'road' ? roadSpeed : 1;
     const travel = Math.min(length, remaining * multiplier);
+    if (travel) onMove?.(travel / multiplier / speed);
     if (length) {
       if (Math.abs(point.x - actor.x) > 1) actor.left = point.x < actor.x;
       actor.x += (point.x - actor.x) * travel / length;

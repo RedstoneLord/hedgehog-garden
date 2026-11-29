@@ -3,21 +3,24 @@ import { advanceDialogue } from './hedge-dialogue.js';
 import { advanceDevelopment, developmentActions, expireLodge, reservedHousing } from './development.js';
 import { advanceScientist, scientistActions, validScientist } from './commission.js';
 import { advanceResearch, decorationBonus, hasResearch, loungeNear, poweredNear, researchActions, researchWorkplaces, validResearch } from './research.js';
-import { FLOWER_SPEED, movementPerks, perkEffect, rollPerk, uniqueWork } from './perks.js';
+import { FLOWER_SPEED, movementPerks, perkEffect, rollPerk, uniqueWork, workerPerks } from './perks.js';
 export { PERKS } from './perks.js';
 import { FOREST_CLEARING, OLD_MAP_OFFSET, terrainKind, WORLD } from './terrain.js';
 import { canWalkStraight, distance, findGardenRoute, findRoute, followRoute, routeTo } from './routes.js';
 import {
-  basketLimit, berryBounds, BERRY_ORCHARD, DEFAULT_STATS, EAST_BASKET, EAST_ORCHARD, EAST_PLOT, FOREST_BASKET, FOREST_ORCHARD, fruitValue, GARDEN_RATES, HOUSE, makeOrchard,
+  basketLimit, berryBounds, BERRY_ORCHARD, DEFAULT_STATS, EAST_BASKET, EAST_ORCHARD, EAST_PLOT, EXPEDITION_CROPS, FOREST_BASKET, FOREST_ORCHARD, fruitCount, fruitValue, GARDEN_RATES, HOUSE, makeOrchard,
   isBerryOrchard, isFieldCrop, isPurchasedGarden, orchardById, orchardName, preserveCarriedFruit, SHOP, shopLevel, shopPrice, spaceForFruit, SPRINKLER_LIMIT, SPRINKLER_RADIUS, sprinklerPrice,
   stageFruit, START_ORCHARD, takeReady, VARIETIES, WORK_ROLES,
 } from './orchard.js';
 
 import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions } from './trade.js';
 
-import { adjustStock, advanceIndustry, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, migrateLogistics, nearestHome, newIndustry, validIndustry } from './industry.js';
+import { adjustStock, advanceIndustry, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, migrateLogistics, nearestHome, newIndustry, returnWorkerFreight, validIndustry } from './industry.js';
 import { soilRate } from './siting.js';
 import { RECEIPT_DURATION, recordReceipt, restoreReceipts } from './resource-receipts.js';
+import { advanceExpeditions, expeditionActions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
+import { decodeSave, validEstateStock } from './save-format.js';
+import { recordWork } from './worker-records.js';
 
 export { WORLD };
 const moveToNewMap = ({ x, y, ...item }) => ({ ...item, x: x + OLD_MAP_OFFSET.x, y: y + OLD_MAP_OFFSET.y });
@@ -40,8 +43,8 @@ export const BALANCE = {
   talkCooldown: 31000, coOpDistance: 278, flowerCooldown: 90000, flowerJitter: 60000, productionWindow: 20000,
 };
 const originalUpgrades = {
-  plot1: { name: 'Шире сад', desc: 'Расширяет границы сада у моста.', cost: 10, icon: 'plotWide' },
-  plot2: { name: 'Большая поляна', desc: 'Ещё раз расширяет сад у моста.', cost: 30, icon: 'plotLarge', requires: 'plot1' },
+  plot1: { name: 'Шире сад', desc: 'Расширяет все яблоневые сады там, где есть свободное место.', cost: 10, icon: 'plotWide' },
+  plot2: { name: 'Большая поляна', desc: 'Ещё раз расширяет все яблоневые сады.', cost: 30, icon: 'plotLarge', requires: 'plot1' },
   roots: { name: 'Защитная ограда', desc: 'Вокруг садов появляется ограда. Яблоки созревают за время на 25% меньше.', cost: 16, icon: 'fence', requires: 'plot1' },
   crop: { name: 'Плодородная почва', desc: 'Под яблонями появляются грядки. Каждое дерево даёт на два яблока больше за урожай.', cost: 24, icon: 'soil', requires: 'roots' },
   clearing: { name: 'Расчистка сада', desc: 'В лавке появится топор. С ним можно срубить яблоню и освободить место для посадки.', cost: 9, icon: 'axe', requires: 'plot1' },
@@ -114,7 +117,8 @@ export const UPGRADES = {
   marketBeautification: { name: 'Красивый прилавок', desc: 'Украшения привлекают на 10% больше посетителей.', cost: 373, icon: 'flower', requires: 'returningGuests', gate: 'frontage' },
 };
 
-const commonNames = ['Клён', 'Шишка', 'Мята', 'Плюш', 'Тиша', 'Иголка', 'Рыжик', 'Орешек', 'Слива', 'Крош', 'Крапинка', 'Зёрнышко', 'Брусника', 'Веточка', 'Мох', 'Осока', 'Туман', 'Печенька', 'Папоротник', 'Жёлудь', 'Морошка', 'Хвостик'];
+const commonNames = ['Клён', 'Шишка', 'Мята', 'Плюш', 'Тиша', 'Иголка', 'Рыжик', 'Орешек', 'Слива', 'Крош', 'Крапинка', 'Зёрнышко', 'Брусника', 'Веточка', 'Мох', 'Осока', 'Туман', 'Печенька', 'Папоротник', 'Жёлудь', 'Морошка', 'Хвостик',
+  'Профитролька', 'Бубенок', 'Колобок', 'Ведьмак', "Д'ёжик", 'Крендель', 'Горошек', 'Плюшка', 'Черныш', 'Чернильник', 'Трюфель', 'Чабрец'];
 const rareNames = ['Луномох', 'Плюмберри', 'Ёжимир', 'Травосвет', 'Семёрка', 'Росинант', 'Пыльцебор', 'Снежегрив'];
 export const GUIDE = { id: 'potato', name: 'Картошка', quills: 0, skin: 0, hat: null, pose: 0 };
 export const HEDGE_NAME_LIMIT = 24;
@@ -124,16 +128,54 @@ export function hedgehogName(value) {
   return name && Array.from(name).length <= HEDGE_NAME_LIMIT && !/\p{Cc}/u.test(name) ? name : null;
 }
 export const plotIndex = state => state.upgrades.includes('plot2') ? 2 : Number(state.upgrades.includes('plot1'));
-export function plotBounds(state, id = START_ORCHARD) {
+const plotCache = new WeakMap();
+function basePlot(state,id) {
   if (id === FOREST_ORCHARD) return FOREST_CLEARING;
   if (id === EAST_ORCHARD) return EAST_PLOT;
-  if (isBerryOrchard(id)) return berryBounds(state, id);
-  if (isPurchasedGarden(id)) return orchardById(state, id)?.plot;
-  return PLOTS[plotIndex(state)];
+  if (isBerryOrchard(id)) return berryBounds(state,id);
+  return isPurchasedGarden(id) ? orchardById(state,id)?.plot : PLOTS[plotIndex(state)];
 }
+
+export function plotBounds(state, id = START_ORCHARD) {
+  const base = basePlot(state,id);
+  const level = plotIndex(state);
+  if (!base || !level || id === START_ORCHARD || isBerryOrchard(id)) return base;
+  if (!plotCache.has(state)) plotCache.set(state,new Map());
+  const cache = plotCache.get(state);
+  const cached = cache.get(id);
+  if (cached?.base === base && cached.level === level) return cached.plot;
+  const obstacles = [PLOTS.at(-1), ...state.orchards.filter(orchard => orchard.id !== id && orchard.id !== START_ORCHARD)
+    .map(orchard => basePlot(state,orchard.id)).filter(Boolean)];
+  const sites = [HOUSE,...state.trade.stalls,...industryStationsForBounds(state)];
+  const blocked = (x,y) => x < WORLD.x + 18 || y < WORLD.y + 18 || x > WORLD.x + WORLD.width - 18 || y > WORLD.y + WORLD.height - 18
+    || terrainKind({x,y}) !== 'ground' || obstacles.some(plot => inside(plot,{x,y},-15))
+    || sites.some(site => Math.abs(site.x-x) < 74 && Math.abs(site.y-y) < 59);
+  const growth = (vertical, end) => {
+    const across = vertical ? base.y : base.x;
+    const span = vertical ? base.height : base.width;
+    const edge = vertical ? base.x + end * base.width : base.y + end * base.height;
+    let distance = 0;
+    for (let offset = 18; offset <= level * 54; offset += 18) {
+      let clear = true;
+      for (let at = across; at <= across + span; at += 20) {
+        const point = edge + (end ? offset : -offset);
+        if (vertical ? blocked(point,at) : blocked(at,point)) { clear = false; break; }
+      }
+      if (!clear) break;
+      distance = offset;
+    }
+    return distance;
+  };
+  const left = growth(true,0), right = growth(true,1), top = growth(false,0), bottom = growth(false,1);
+  const plot = { ...base,x:base.x-left,y:base.y-top,width:base.width+left+right,height:base.height+top+bottom };
+  cache.set(id,{base,level,plot});
+  return plot;
+}
+const industryStationsForBounds = state => [...state.industry.workshops,...state.industry.mines,...state.industry.houses,...state.industry.warehouses];
 export const orchardPlots = state => state.orchards.map(orchard => plotBounds(state, orchard.id));
 export const constructionPlots = state => [
-  PLOTS.at(-1), EAST_PLOT, FOREST_CLEARING, ...state.orchards.filter(({ id }) => isBerryOrchard(id) || isPurchasedGarden(id)).map(({ id }) => plotBounds(state, id)),
+  PLOTS.at(-1), plotBounds(state,EAST_ORCHARD), plotBounds(state,FOREST_ORCHARD),
+  ...state.orchards.filter(({ id }) => isBerryOrchard(id) || isPurchasedGarden(id)).map(({ id }) => plotBounds(state, id)),
 ];
 export const FOREST_WORKPLACE = 'wild';
 export const stallWorkplace = id => `stall:${id}`;
@@ -169,7 +211,18 @@ export function workRoleLabel(place, role, workplace) {
 export const groupCapacity = state => state.upgrades.includes('group3') ? 4 : state.upgrades.includes('group2') ? 3 : 1 + Number(state.upgrades.includes('group1'));
 export const flowerActive = state => state.boostUntil > state.time;
 export const potatoAvailable = state => !state.unlocked && state.apples >= BALANCE.mystery;
-export const hirePrice = state => Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(BALANCE.firstHire * BALANCE.hireGrowth ** Math.max(0, state.workers.length - 1)));
+export function hirePrice(state) {
+  const growthSteps = Math.max(0, state.workers.length - 1);
+  const transitionStart = 23;
+  const transitionLength = 5;
+  const afterTransition = Math.max(0, growthSteps - transitionStart - transitionLength);
+  let price = BALANCE.firstHire * BALANCE.hireGrowth ** Math.min(growthSteps, transitionStart);
+  for (let step = 1; step <= Math.min(transitionLength, growthSteps - transitionStart); step++) {
+    price *= BALANCE.hireGrowth - .04 * step / transitionLength;
+  }
+  price *= (BALANCE.hireGrowth - .04) ** afterTransition;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(price));
+}
 export const rerollPrice = state => Math.ceil(hirePrice(state) * .1 + (state.recruitRerollSpend ?? 0) * .5);
 export const seedPrice = state => Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(BALANCE.seed * BALANCE.seedGrowth ** state.seedPurchases * (state.upgrades.includes('seedSatchel') ? .8 : 1)));
 export const nextLevelXp = level => BALANCE.firstLevelXp + Math.round((level - 1) * BALANCE.levelXpGrowth);
@@ -177,6 +230,7 @@ export const productionRate = state => state.deliveries.reduce((sum, event) => s
 const treeYield = (state, variety, orchard) => variety === 'berry'
   ? VARIETIES.berry.yield + (berryBounds(state, orchard.id).rich ? 4 : 0) + (state.upgrades.includes('berryBaskets') ? 2 : 0) + (state.upgrades.includes('farmHarvest') ? 2 : 0) + (hasResearch(state,'fieldTrials') ? 2 : 0) + (state.upgrades.includes('firstFarm') && state.orchards.find(item => isBerryOrchard(item.id))?.id === orchard.id ? 4 : 0)
   : variety === 'wheat' ? VARIETIES.wheat.yield + (state.upgrades.includes('farmHarvest') ? 3 : 0) + (hasResearch(state,'fieldTrials') ? 2 : 0)
+    : isFieldCrop(variety) ? VARIETIES[variety].yield + (hasResearch(state,'rootBeds') ? 2 : 0)
     : VARIETIES[variety].yield + (orchard.id === START_ORCHARD && state.upgrades.includes('heritageOrchard') ? 3 : 0) + (state.upgrades.includes('orchardStewards') ? 2 : 0) + (state.upgrades.includes('crop') ? 2 : 0) + orchard.compostLevel
   + Number(orchard.id === START_ORCHARD && state.upgrades.includes('bridgeOrchardCare'))
   + Number(variety !== 'red' && state.upgrades.includes('grafting'))
@@ -200,7 +254,12 @@ const harvestTime = (state, workers, variety) => {
   return 2200 * sorting / (1 + decorationBonus(state, workers[0], 'work')) * Math.min(...workers.map(worker => perkEffect(worker, 'harvest', 1))) * (state.upgrades.includes('picking') ? .75 : 1) * (state.upgrades.includes('gardenCrew') ? .8 : 1) / ((1 + dexterity * .11) * (1 + tools));
 };
 const loadingTime = worker => 1800 / (1 + worker.stats.handling * .087);
-const basketSpeed = (state, worker) => speed(state, worker) * Math.min(.98, .645 + worker.stats.strength * .032) * (state.upgrades.includes('paving') ? 1.22 : 1) * perkEffect(worker,'haul',1);
+function basketSpeed(state, worker) {
+  const aura = state.jobs.some(job => job.kind === 'delivery' && job.phase === 'haul' && state.workers.some(peer =>
+    peer !== worker && job.workers.includes(peer.id) && distance(peer,worker) <= 115 && workerPerks(peer).includes('bridgekeeper')));
+  return speed(state,worker) * Math.min(.98,.645 + worker.stats.strength * .032) * (state.upgrades.includes('paving') ? 1.22 : 1)
+    * Math.max(aura ? 1.3 : 1,perkEffect(worker,'haul',1));
+}
 
 function upgradeDiscovered(state, gate) {
   switch (gate) {
@@ -302,6 +361,8 @@ export function orchardBeds(state, orchard) {
 }
 
 export function canPlant(state, point, variety = 'red') {
+  const project = EXPEDITION_CROPS[variety]?.research;
+  if (project && !hasResearch(state,project)) return false;
   const orchard = orchardAt(state, point, 24);
   return Boolean(orchard && isFieldCrop(variety) === isBerryOrchard(orchard.id)
     && (variety !== 'forest' || orchard.id === FOREST_ORCHARD)
@@ -324,8 +385,7 @@ export function canPlaceSprinkler(state, point, orchardId = START_ORCHARD, sprin
 
 const tractorCollecting = (state, orchardId) => state.industry.tractors.some(({ trip }) => trip?.source === orchardId && !trip.loaded);
 export const canSendBasket = (state, orchard) => Boolean(orchard?.ready.length)
-  && !state.jobs.some(job => job.kind === 'manual' || job.orchardId === orchard.id && job.kind === 'delivery' && job.phase === 'load')
-  && !tractorCollecting(state, orchard.id);
+  && !state.jobs.some(job => job.orchardId === orchard.id && job.kind === 'delivery' && job.cargo && ['toBasket','load'].includes(job.phase));
 
 function rescaleGrowth(state, orchard, oldRate) {
   for (const tree of state.trees) {
@@ -358,12 +418,18 @@ function deposit(state, cargo, orchardId, worker, home = HOUSE) {
   adjustStock(state, 'apples', amount, home);
   adjustStock(state, 'berries', cargo.berry ?? 0, home);
   adjustStock(state, 'wheat', cargo.wheat ?? 0, home);
+  for (const [kind, count] of Object.entries(cargo)) {
+    const good = EXPEDITION_CROPS[kind]?.good;
+    if (good && count > 0) adjustStock(state,good,count,home);
+  }
   const alreadyReceived = state.basketReceipt?.at === state.time ? state.basketReceipt.amount : 0;
   const berries = (state.basketReceipt?.at === state.time ? state.basketReceipt.berries ?? 0 : 0) + (cargo.berry ?? 0);
   state.basketReceipt = { at: state.time, amount: alreadyReceived + amount, ...(berries ? { berries } : {}), home: home.id ?? 'house', id: state.nextId++ };
-  state.xpProgress += state.trade.permit ? Math.ceil((amount + (cargo.berry ?? 0) + (cargo.wheat ?? 0)) * .72) : amount + (cargo.berry ?? 0) + (cargo.wheat ?? 0);
+  const harvested = amount + fruitCount(cargo) - (cargo.red ?? 0) - (cargo.gold ?? 0) - (cargo.forest ?? 0);
+  state.xpProgress += state.trade.permit ? Math.ceil(harvested * .72) : harvested;
   earnLevels(state);
   if (worker) {
+    recordWork(state,worker,'delivered',fruitCount(cargo));
     uniqueWork(state,worker,'haul');
     state.deliveries.push({ amount, at: state.time });
     if (!state.firstDelivery) {
@@ -406,7 +472,7 @@ function stage(state, orchard, variety, amount) {
   const accepted = stageFruit(orchard, variety, amount);
   if (accepted) {
     orchard.pulse = { id: state.nextId++, at: state.time, amount: accepted };
-    recordReceipt(state, `basket-${orchard.id}`, ['berry', 'wheat', 'gold'].includes(variety) ? variety : 'apple', accepted);
+    recordReceipt(state, `basket-${orchard.id}`, VARIETIES[variety].icon ?? (['berry', 'wheat', 'gold'].includes(variety) ? variety : 'apple'), accepted);
   }
   return accepted;
 }
@@ -415,7 +481,7 @@ function collectFlower(state, id, worker) {
   if (!state.flowers.some(flower => flower.id === id)) return false;
   state.flowers = state.flowers.filter(flower => flower.id !== id);
   uniqueWork(state,worker,'scout');
-  state.boostUntil = state.time + flowerDuration(state);
+  state.boostUntil = state.time + flowerDuration(state) + (workerPerks(worker).includes('woodlandSense') ? 60_000 : 0);
   state.flowerAt = state.time + BALANCE.flowerCooldown + Math.floor(random(state) * BALANCE.flowerJitter);
   notice(state, worker ? `${worker.name} нашёл цветок бодрости. Ёжики ускорились.` : 'Цветок бодрости: ёжики ускорились.', 'flower');
   return true;
@@ -431,8 +497,12 @@ const actions = {
     if (!Object.hasOwn(VARIETIES, variety) || !canPlant(state, point, variety)) return false;
     const seed = { red: 'seeds', gold: 'goldSeeds', forest: 'forestSeeds', berry: 'berrySeeds', wheat: 'wheatSeeds' }[variety];
     const inventory = variety === 'wheat' ? state.industry : variety === 'berry' ? state.trade : state;
-    if (!inventory[seed]) return false;
-    inventory[seed] -= 1;
+    if (Object.hasOwn(EXPEDITION_CROPS,variety)) {
+      if (!spendExpeditionSeed(state,variety)) return false;
+    } else {
+      if (!inventory[seed]) return false;
+      inventory[seed]--;
+    }
     const orchard = orchardAt(state, point, 24);
     state.trees.push({ id: state.nextId++, orchardId: orchard.id, variety, x: point.x, y: point.y, fruit: isFieldCrop(variety) ? 0 : treeYield(state, variety, orchard), readyAt: isFieldCrop(variety) ? null : 0 });
     notice(state, isFieldCrop(variety) ? 'Посевы готовы. Полей их, чтобы вырос урожай.' : `${VARIETIES[variety].label} посажена.`, variety === 'berry' ? 'berry' : 'seed');
@@ -462,7 +532,10 @@ const actions = {
     const home = nearestHome(state, carrier);
     const route = planGardenWalk(state, carrier, home);
     if (!route) return false;
-    state.jobs = state.jobs.filter(job => job.kind !== 'delivery' || job.orchardId !== orchardId || job.phase !== 'toBasket');
+    state.jobs = state.jobs.filter(job => job.kind !== 'delivery' || job.orchardId !== orchardId || !['toBasket','load'].includes(job.phase));
+    for (const tractor of state.industry.tractors) {
+      if (tractor.trip?.item === 'basket' && tractor.trip.source === orchardId && !tractor.trip.loaded) tractor.trip = null;
+    }
     state.jobs.push({ id: state.nextId++, kind: 'manual', phase: 'haul', workers: [], orchardId, carrier, route, homeId: home.id ?? 'house', cargo: takeReady(orchard) });
     notice(state, 'Полная корзина отправлена к дому.', 'basket');
     return true;
@@ -602,7 +675,7 @@ const actions = {
   assignWorkplace(state, { id, place }) {
     const worker = state.workers.find(item => item.id === id);
     const target = workplaces(state).find(item => item.id === place);
-    if (!worker || worker.train || worker.pairing || worker.retirePending || !target
+    if (!worker || worker.expeditionId || worker.train || worker.pairing || worker.retirePending || !target
       || state.industry.tractors.some(tractor => tractor.trip?.driverId === id)
       || (['tractor','lab','generator'].includes(target.kind) && state.workers.some(other => other.id !== id && other.siteId === target.id))) return false;
     if (workerWorkplace(worker) === place) {
@@ -614,6 +687,7 @@ const actions = {
       adjustStock(state, worker.industryCargo.item, worker.industryCargo.amount, nearestHome(state, worker));
       delete worker.industryCargo;
     }
+    if (worker.freight) returnWorkerFreight(state,worker);
     if (worker.fuelCan) adjustStock(state, 'fuel', worker.fuelCan, nearestHome(state, worker));
     delete worker.fuelCan;
     delete worker.refueling;
@@ -639,7 +713,7 @@ const actions = {
   },
   assignRole(state, { id, role }) {
     const worker = state.workers.find(item => item.id === id);
-    if (!worker || worker.train || worker.pairing || worker.retirePending || worker.workRole === role) return false;
+    if (!worker || worker.expeditionId || worker.train || worker.pairing || worker.retirePending || worker.workRole === role) return false;
     const place = workerWorkplace(worker);
     if (!workplaces(state).find(item => item.id === place)?.roles.includes(role)) return false;
     if (worker.industryCargo) {
@@ -753,7 +827,7 @@ export function crewAssignmentPlan(state, { ids, place, role, name }) {
     if (workerWorkplace(worker) === member.place && worker.workRole === member.role && !worker.stayAt && !worker.pendingAssignment) {
       return { member, worker, target, status:'unchanged' };
     }
-    const waiting = worker.train || worker.pairing || worker.industryCargo || worker.fuelCan || worker.powerCargo || busy.has(worker.id);
+    const waiting = worker.expeditionId || worker.train || worker.pairing || worker.industryCargo || worker.freight || worker.fuelCan || worker.powerCargo || busy.has(worker.id);
     return { member, worker, target, status:waiting ? 'pending' : 'now' };
   });
   const favorites = saved?.favorites?.filter(id => workers.has(id)).slice(0,groupCapacity(state));
@@ -772,10 +846,10 @@ function applyPresetAssignment(state,member) {
 }
 
 export function act(state, action, fields = {}) {
-  const handlers = [actions, tradeActions, industryActions, scientistActions, researchActions, developmentActions].find(group => Object.hasOwn(group, action));
+  const handlers = [actions, tradeActions, industryActions, scientistActions, researchActions, developmentActions, expeditionActions].find(group => Object.hasOwn(group, action));
   if (!handlers) return state;
   const next = structuredClone(state);
-  const accepted = handlers[action](next, fields, { plots: constructionPlots(next) });
+  const accepted = handlers[action](next, fields, { plots: constructionPlots(next), gardenBounds:id => plotBounds(next,id) });
   return accepted ? next : state;
 }
 
@@ -793,6 +867,8 @@ export function workerCharacteristics(state, worker) {
 }
 
 export function workerActivity(state, worker) {
+  if (worker.expeditionId) return state.exploration?.active.find(trip => trip.id === worker.expeditionId)?.phase === 'waiting'
+    ? 'Собирается в экспедицию' : 'В экспедиции';
   if (worker.retirePending) return 'Завершает работу перед отдыхом';
   if (worker.train) return 'На тренировке';
   if (worker.pairing) return 'В семейном домике';
@@ -851,7 +927,22 @@ function movePick(state, job, workers, orchard, seconds, tree) {
     const amount = Math.min(strength, availableSpace(state, orchard, job));
     if (!amount) return true;
     job.load = pick(state, tree, amount);
+    if (workers.some(worker => workerPerks(worker).includes('orchardEye'))) {
+      const nearby = state.trees.filter(other => other !== tree && other.orchardId === orchard.id && other.fruit && distance(tree,other) < 185
+        && !state.jobs.some(task => task !== job && task.kind === 'pick' && task.tree === other.id && task.phase !== 'basket'))
+        .sort((a,b) => distance(tree,a)-distance(tree,b)).slice(0,2);
+      let room = availableSpace(state,orchard,job) - job.load;
+      if (room > 0) job.extraCargo = {};
+      for (const other of nearby) {
+        if (room <= 0) break;
+        const picked = pick(state,other,Math.min(strength,room));
+        job.extraCargo[other.variety] = (job.extraCargo[other.variety] ?? 0) + picked;
+        job.load += picked;
+        room -= picked;
+      }
+    }
     if (job.load) for (const worker of workers) uniqueWork(state,worker,'harvest');
+    for (const worker of workers) recordWork(state,worker,'picked',job.load / workers.length);
     job.variety = tree.variety;
     job.phase = 'basket';
     return false;
@@ -859,12 +950,20 @@ function movePick(state, job, workers, orchard, seconds, tree) {
   if (!walkGroup(state, workers, job, orchard.basket, seconds)) return false;
   const space = availableSpace(state, orchard, job);
   const gleaned = job.load < space && workers.some(worker => perkEffect(worker, 'glean') > 0) && random(state) < Math.max(...workers.map(worker => perkEffect(worker, 'glean')));
-  const accepted = stage(state, orchard, job.variety, Math.min(space, job.load + Number(gleaned)));
+  const extras = Object.entries(job.extraCargo ?? {});
+  const primary = job.load - extras.reduce((sum,[,count]) => sum+count,0);
+  let accepted = stage(state, orchard, job.variety, Math.min(space, primary + Number(gleaned)));
+  for (const [variety,count] of extras) {
+    if (accepted >= space) break;
+    const stored = stage(state,orchard,variety,Math.min(count,space-accepted));
+    accepted += stored;
+    job.extraCargo[variety] -= stored;
+  }
   job.load = Math.max(0, job.load - accepted);
   return job.load === 0;
 }
 
-function moveDelivery(state, job, worker, orchard, seconds) {
+function moveDelivery(state, job, worker, orchard, seconds, bonusBaskets) {
   if (job.phase === 'toBasket' || (job.phase === 'load' && (job.route?.x !== orchard.basket.x || job.route?.y !== orchard.basket.y))) {
     job.phase = 'toBasket';
     if (walkTo(state, worker, job, orchard.basket, speed(state, worker), seconds)) {
@@ -878,12 +977,24 @@ function moveDelivery(state, job, worker, orchard, seconds) {
     if (state.time < job.until) return false;
     job.cargo ??= takeReady(orchard);
     if (!job.cargo) return true;
+    const home = nearestHome(state, orchard.basket);
+    job.homeId = home.id ?? 'house';
+    if (workerPerks(worker).includes('bridgekeeper')) {
+      const cargo = Object.fromEntries(Object.entries(job.cargo).map(([key,value]) => [key,Math.floor(value / 6)]));
+      for (let index = 0; index < 3; index++) {
+        const carrier = { x:worker.x + (index-1)*9, y:worker.y + (index+1)*5, left:false };
+        const route = planGardenWalk(state,carrier,home);
+        if (route) bonusBaskets.push({ id:state.nextId++, kind:'manual', phase:'haul', workers:[], orchardId:orchard.id,
+          carrier, route, homeId:job.homeId, cargo:{ ...cargo }, bonus:true });
+      }
+    }
     job.phase = 'haul';
     return false;
   }
   if (job.phase === 'haul') {
     const harness = orchard.id === FOREST_ORCHARD && orchard.specialtyLevel ? 1.18 : 1;
-    if (walkTo(state, worker, job, nearestHome(state, orchard.basket), basketSpeed(state, worker) * (1 + orchard.trailLevel * GARDEN_RATES.hauling) * harness, seconds)) {
+    const home = industrySite(state,job.homeId) ?? (job.homeId === 'house' ? HOUSE : nearestHome(state,orchard.basket));
+    if (walkTo(state, worker, job, home, basketSpeed(state, worker) * (1 + orchard.trailLevel * GARDEN_RATES.hauling) * harness, seconds)) {
       job.phase = 'unload';
       job.until = state.time + loadingTime(worker) * (state.upgrades.includes('pantry') ? .65 : 1) / (1 + state.shelvesLevel * GARDEN_RATES.shelves);
     }
@@ -891,7 +1002,7 @@ function moveDelivery(state, job, worker, orchard, seconds) {
   }
   if (job.phase === 'unload') {
     if (state.time < job.until) return false;
-    deposit(state, job.cargo, job.orchardId, worker, nearestHome(state, orchard.basket));
+    deposit(state, job.cargo, job.orchardId, worker, industrySite(state,job.homeId) ?? (job.homeId === 'house' ? HOUSE : nearestHome(state,orchard.basket)));
     worker.trips += 1;
     job.cargo = null;
     job.phase = 'return';
@@ -949,7 +1060,9 @@ function moveScout(state, job, worker, seconds) {
 }
 
 function startSleep(state, worker) {
-  worker.sleepUntil = state.time + (state.upgrades.includes('naps') ? 5200 : 8000) * (1 - globalUpgradeBonus(state, 'teahouse')) * (state.upgrades.includes('shiftPlanning') ? .8 : 1) * perkEffect(worker, 'rest', 1) * (state.upgrades.includes('orchardTeams') ? .85 : 1) * (hasResearch(state,'recovery') ? .9 : 1) * (loungeNear(state,worker) ? .8 : 1);
+  const relic = state.exploration?.relic;
+  worker.sleepUntil = state.time + (state.upgrades.includes('naps') ? 5200 : 8000) * (1 - globalUpgradeBonus(state, 'teahouse')) * (state.upgrades.includes('shiftPlanning') ? .8 : 1) * perkEffect(worker, 'rest', 1) * (state.upgrades.includes('orchardTeams') ? .85 : 1) * (hasResearch(state,'recovery') ? .9 : 1) * (loungeNear(state,worker) ? .8 : 1)
+    * (relic && distance(worker,relic)<235 ? .8 : 1);
 }
 
 function restAtBed(state, worker) {
@@ -974,9 +1087,11 @@ function moveJobs(state, seconds) {
   const byId = new Map(state.workers.map(worker => [worker.id, worker]));
   const treesById = new Map(state.trees.map(tree => [tree.id, tree]));
   const orchardsById = new Map(state.orchards.map(orchard => [orchard.id, orchard]));
+  const bonusBaskets = [];
   state.jobs = state.jobs.filter(job => {
     if (job.kind === 'manual') {
-      if (!followRoute(job.carrier, job.route, 185, seconds, state.industry.roads)) return true;
+      if (!followRoute(job.carrier, job.route, job.bonus ? 75 : 185, seconds, state.industry.roads)) return true;
+      if (!fruitCount(job.cargo)) return false;
       deposit(state, job.cargo, job.orchardId, undefined, industrySite(state, job.homeId) ?? HOUSE);
       return false;
     }
@@ -997,9 +1112,11 @@ function moveJobs(state, seconds) {
       const destination = orchardById(state, worker.orchardId);
       return !walkTo(state, worker, job, destination.basket, speed(state, worker), seconds);
     }
-    const finished = job.kind === 'pick' ? movePick(state, job, workers, orchard, seconds, treesById.get(job.tree)) : moveDelivery(state, job, workers[0], orchard, seconds);
+    const finished = job.kind === 'pick' ? movePick(state, job, workers, orchard, seconds, treesById.get(job.tree))
+      : moveDelivery(state, job, workers[0], orchard, seconds, bonusBaskets);
     return !finished;
   });
+  state.jobs.push(...bonusBaskets);
 }
 
 function startPick(state, orchard, workers, tree, planned) {
@@ -1012,7 +1129,7 @@ function startPick(state, orchard, workers, tree, planned) {
 
 function dispatchBasket(state, orchard, idle) {
   if (!orchard.ready.length || tractorCollecting(state, orchard.id)
-    || state.jobs.some(job => job.orchardId === orchard.id && (job.kind === 'manual' || job.kind === 'delivery' && job.phase !== 'return'))) return;
+    || state.jobs.some(job => job.orchardId === orchard.id && job.kind === 'delivery' && ['toBasket','load'].includes(job.phase))) return;
   const couriers = idle.filter(worker => worker.workRole !== 'collect').sort((a, b) => Number(b.workRole === 'haul') - Number(a.workRole === 'haul'));
   for (const worker of couriers) {
     const route = planGardenWalk(state, worker, orchard.basket);
@@ -1027,7 +1144,7 @@ function assignJobs(state, seconds) {
   const busy = new Set(state.jobs.flatMap(job => job.workers));
   const drivers = new Set(state.industry.tractors.map(tractor => tractor.trip?.driverId));
   const idle = state.workers.filter(worker => !busy.has(worker.id) && !drivers.has(worker.id) && !worker.train && !worker.pairing && !worker.stayAt
-    && !worker.retirePending && !worker.pendingAssignment);
+    && !worker.retirePending && !worker.pendingAssignment && !worker.expeditionId && !worker.freight);
   const commissionWorkers = new Set();
   for (const worker of idle) {
     if (worker.sleepUntil !== null && worker.sleepUntil <= state.time) {
@@ -1122,6 +1239,10 @@ export function advance(state, elapsed) {
   const growthOrchards = new Map(next.orchards.map(orchard => [orchard.id, orchard]));
   for (const tree of next.trees) {
     if (tree.fruit) continue;
+    if (isFieldCrop(tree.variety) && riverDry(next)) {
+      if (tree.readyAt !== null) tree.readyAt += elapsed;
+      continue;
+    }
     if (isFieldCrop(tree.variety) && tree.readyAt === null
       && growthOrchards.get(tree.orchardId).sprinklers.some(sprinkler => distance(sprinkler, tree) <= SPRINKLER_RADIUS)) startCropGrowth(next, tree);
     if (tree.readyAt !== null && tree.readyAt > state.time) tree.readyAt += elapsed * (1 - rates.get(tree.orchardId));
@@ -1131,10 +1252,15 @@ export function advance(state, elapsed) {
   advanceCustomers(next, elapsed / 1000, random);
   moveJobs(next, elapsed / 1000);
   assignJobs(next, elapsed / 1000);
-  advanceResearch(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), tree => startCropGrowth(next,tree),(worker,job) => uniqueWork(next,worker,job));
+  advanceResearch(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), tree => {
+    if (!riverDry(next)) startCropGrowth(next,tree);
+  },(worker,job) => uniqueWork(next,worker,job));
   advanceIndustry(next, elapsed / 1000, deposit, (actor, target) => planGardenWalk(next, actor, target));
+  advanceExpeditions(next, (actor,target) => planGardenWalk(next,actor,target),random,tree => startCropGrowth(next,tree));
   advanceDevelopment(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), () => generateWorker(next),
     assignment => applyPresetAssignment(next,assignment), worker => staminaLimit(next,worker));
+  const staminaBefore = new Map(state.workers.map(worker => [worker.id,worker.stamina]));
+  for (const worker of next.workers) recordWork(next,worker,'stamina',(staminaBefore.get(worker.id) ?? worker.stamina) - worker.stamina);
   recordEstateWalks(next, state);
   advanceDialogue(next, BALANCE.talkCooldown);
   earnLevels(next);
@@ -1279,7 +1405,7 @@ function migrateTerrain(state) {
 
 function readGame(raw, legacy) {
   try {
-    const state = JSON.parse(raw);
+    const state = decodeSave(raw);
     if ((([3,4].includes(state?.version) && Array.isArray(state.orchards)) || (state?.version === 2 && state.basket))
       && Array.isArray(state.trees) && Array.isArray(state.workers) && Array.isArray(state.upgrades)) {
       const previousBalance = state.xpProgress === undefined;
@@ -1289,9 +1415,15 @@ function readGame(raw, legacy) {
       state.forestSeeds ??= 0;
       state.trade ??= newTrade();
       state.industry = { ...newIndustry(), logisticsVersion: 0, ...state.industry };
-      if (!validIndustry(state.industry) || !validScientist(state.scientist) || !validResearch(state.research)
+      if (!validIndustry(state.industry) || !validEstateStock(state) || !validScientist(state.scientist) || !validResearch(state.research) || !validExploration(state)
         || state.research && state.scientist?.stage !== 'complete') return null;
       if (!migrateLogistics(state)) return null;
+      for (const worker of [...state.workers,state.recruitOffer,...(state.lodge?.waiting ?? []).map(entry => entry.worker)].filter(Boolean)) {
+        if (worker.perk === 'sharpBuyer') worker.perk = null;
+        if (worker.perks?.includes('sharpBuyer')) worker.perks = worker.perks.filter(id => id !== 'sharpBuyer');
+        if (worker.pendingPerks?.includes('sharpBuyer')) worker.pendingPerks = worker.pendingPerks.filter(id => id !== 'sharpBuyer');
+      }
+      if (state.perkReveals?.some(item => item.perk === 'sharpBuyer')) state.perkReveals = state.perkReveals.filter(item => item.perk !== 'sharpBuyer');
       if (state.crews !== undefined && (!Array.isArray(state.crews) || !state.crews.every(crew => hedgehogName(crew?.name)
         && Array.isArray(crew.members) && crew.members.every(member => typeof member?.id === 'string'
           && typeof member.place === 'string' && Object.hasOwn(WORK_ROLES, member.role))))) return null;

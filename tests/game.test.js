@@ -608,7 +608,7 @@ test('hand picking respects basket space reserved by a returning hedgehog', () =
   assert.equal(game.apples, 0);
 });
 
-test('a full orchard basket cannot overfill, and a second send waits for the first delivery', () => {
+test('a full orchard basket cannot overfill, and two baskets can travel at once', () => {
   let game = grow(grow({ ...newGame(92), seeds: 2 }, near), far);
   game = reap(reap(game), game.trees[1]);
   const [first, second] = game.trees.map(tree => tree.id);
@@ -621,13 +621,12 @@ test('a full orchard basket cannot overfill, and a second send waits for the fir
   game = act(act(game, 'harvest', { id: first }), 'harvest', { id: second });
   assert.equal(game.orchards[0].ready.length, 1);
   assert.equal(fruitCount(game.orchards[0].ready[0]), 10);
-  assert.equal(canSendBasket(game, game.orchards[0]), false);
-  assert.equal(act(game, 'sendBasket'), game);
+  assert.equal(canSendBasket(game, game.orchards[0]), true);
+  game = act(game, 'sendBasket');
+  assert.equal(game.jobs.filter(job => job.kind === 'manual').length,2);
   game = restoreGame(JSON.stringify(game));
   assert.equal(act(game, 'sendBasket'), game);
-  game = until(game, state => state.apples === 10);
-  assert.equal(canSendBasket(game, game.orchards[0]), true);
-  game = until(act(game, 'sendBasket'), state => state.apples === 20);
+  game = until(game, state => state.apples === 20);
   assert.equal(game.jobs.length, 0);
 });
 
@@ -636,7 +635,9 @@ test('a reserved courier leaves the full basket in place until loading finishes'
   const tree = game.trees[0].id;
   game.orchards[0].ready.push({ red: 10, gold: 0 });
   game = until(game, state => state.jobs.some(job => job.phase === 'load'));
-  assert.equal(act(game, 'sendBasket'), game);
+  const intercepted = act(game, 'sendBasket');
+  assert.equal(intercepted.jobs.filter(job => job.kind === 'manual').length,1);
+  assert.equal(intercepted.jobs.some(job => job.phase === 'load'),false);
   assert.equal(act(game, 'harvest', { id: tree }), game);
   assert.equal(game.orchards[0].ready.length, 1);
   assert.equal(game.jobs[0].cargo, null);

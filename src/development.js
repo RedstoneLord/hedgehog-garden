@@ -44,7 +44,7 @@ export function chooseOffspring(state, first, second) {
     hat: draw(state) < .12 ? pick(state,[null,'berry','leaf','acorn']) : parent.hat };
 }
 export const reservedHousing = state => (state.pairingJobs ?? []).length;
-const busy = (state, worker) => state.jobs.some(job => job.workers.includes(worker.id))
+const busy = (state, worker) => worker.expeditionId || worker.freight || state.jobs.some(job => job.workers.includes(worker.id))
   || state.industry.workshops.some(site => site.batch?.workerId === worker.id)
   || state.industry.tractors.some(({trip}) => trip?.driverId === worker.id) || worker.industryCargo || worker.fuelCan || worker.powerCargo;
 const present = (state, id) => state.workers.find(worker => worker.id === id);

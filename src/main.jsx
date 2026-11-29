@@ -12,13 +12,13 @@ import { FOREST_CLEARING, terrainKind } from './terrain.js';
 import { UpgradeTree } from './screens.jsx';
 import { HedgeProfile, HedgeProfileHeader } from './hedge-profile.jsx';
 import { Tooltip, TooltipProvider } from './tooltip.jsx';
-import { basketLimit, berryBounds, EAST_ORCHARD, FOREST_ORCHARD, fruitCount, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, orchardName, SHOP, shopLevel, shopPrice, SPRINKLER_LIMIT, SPRINKLER_RADIUS, sprinklerPrice, START_ORCHARD, STOREHOUSE, VARIETIES, WORK_ROLE_ICONS } from './orchard.js';
+import { basketLimit, berryBounds, EAST_ORCHARD, EXPEDITION_CROPS, FOREST_ORCHARD, fruitCount, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, orchardName, SHOP, shopLevel, shopPrice, SPRINKLER_LIMIT, SPRINKLER_RADIUS, sprinklerPrice, START_ORCHARD, STAT_INFO, STOREHOUSE, VARIETIES, WORK_ROLE_ICONS } from './orchard.js';
 import { CUSTOMERS } from './customers.js';
 import { distance } from './routes.js';
 import { farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
 import { BerryBushArt, CustomerSprite, MarketStallArt } from './trade-art.jsx';
 import { MarketScreen } from './market-screen.jsx';
-import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStations } from './industry.js';
+import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStations, resumeOfflineIndustry } from './industry.js';
 import { IndustryArt, MountainArt, WheatArt } from './industry-art.jsx';
 import { IndustryScreen } from './industry-screen.jsx';
 import { marketDemand, soilRate } from './siting.js';
@@ -38,6 +38,12 @@ import { gardenGoals } from './garden-goals.js';
 import { GardenGoalCue, GardenGoalsScreen } from './garden-goals-screen.jsx';
 import { beginnerTask, STOCK_LESSON } from './tutorial.js';
 import { ResourceReceipts } from './resource-receipts.jsx';
+import { expeditionSites, expeditionStock, EXPEDITION_SALES, hasDiscovery, relicSite, riverDry, sightingInfo } from './expeditions.js';
+import { ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen } from './expedition-screen.jsx';
+import { CropArt } from './item-art.jsx';
+import { encodeSave } from './save-format.js';
+import { GameSelect } from './game-select.jsx';
+import { WorkBoard } from './work-board.jsx';
 import './style.css';
 import './industry.css';
 import './tutorial.css';
@@ -49,7 +55,8 @@ const rect = ({ x, y, width, height }) => ({ left: x, top: y, width, height });
 const icon = (type, text) => <><Glyph name={type}/>{text && <span>{text}</span>}</>;
 const DEBUG_FAST_FORWARD = false; // Enable for local testing at 6× simulation speed.
 
-const plantingVariety = { plant:'red', plantGold:'gold', plantForest:'forest', plantBerry:'berry', plantWheat:'wheat' };
+const plantingVariety = { plant:'red', plantGold:'gold', plantForest:'forest', plantBerry:'berry', plantWheat:'wheat',
+  ...Object.fromEntries(Object.keys(EXPEDITION_CROPS).map(key => [`plant:${key}`,key])) };
 const landModes = ['garden', 'farm', 'moveFarm', 'moveGarden'];
 const buildKind = mode => mode?.startsWith('build:') ? mode.slice(6) : null;
 const researchKind = building => building?.startsWith('r-') ? building.slice(2) : null;
@@ -64,12 +71,14 @@ function initialGame() {
     const nativeSave = globalThis.OrchardAndroid?.readSave();
     const game = (nativeSave && importGame(nativeSave)) || loadGame(localStorage);
     if (nativeSave || localStorage.getItem(SAVE_KEY)) game.guide = null;
+    resumeOfflineIndustry(game,game.savedAt,Date.now());
+    delete game.savedAt;
     return game;
   } catch { return newGame(); }
 }
 
 function persistGame(game) {
-  const json = JSON.stringify(game);
+  const json = encodeSave({ ...game,savedAt:Date.now() });
   try {
     if (globalThis.OrchardAndroid?.writeSave(json)) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -132,9 +141,11 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     const site = item.site;
     const driver = state.workers.find(worker => worker.id === site.trip?.driverId);
     const label = site.level === 3 ? 'Фабрика' : BUILDINGS[site.kind].label;
+    const operator = state.workers.find(worker => worker.id === (site.batch?.workerId ?? site.minerId)
+      && distance(worker, site) < 28);
     return <button type="button" className={`map-item industry-item industry-${site.kind}`} style={base} data-tutorial-highlight={guided || undefined}
       aria-label={`${site.kind === 'house' ? 'Открыть хозяйство' : 'Открыть'}: ${label} ${site.number}`} onClick={event => handlers.industry(event, site)}>
-      <IndustryArt site={site} driver={driver} operator={state.workers.find(worker => worker.siteId === site.id && ['maker','miner'].includes(worker.workRole) && distance(worker, site) < 28)}/><span className="basket-label">{label} {site.number}</span>
+      <IndustryArt site={site} driver={driver} operator={operator}/><span className="basket-label">{label} {site.number}</span>
       {driver && <WorkerSpeech quote={state.quote} workerId={driver.id}/>}
       <ResourceReceipts receipts={receipts}/>
     </button>;
@@ -225,8 +236,9 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     <HedgeSprite hedge={item} walking={Boolean(walking)} sleeping={resting}/>
     {hauling && <span className="carrying-basket"><BasketArt level={state.orchards.find(orchard => orchard.id === job.orchardId)?.basketLevel}/></span>}
     {item.industryCargo && <Glyph name={GOODS[item.industryCargo.item].icon} className="carrying"/>}
+    {item.freight?.loaded && <Glyph name={GOODS[item.freight.item].icon} className="carrying"/>}
     {item.fuelCan > 0 && <Glyph name="fuel" className="carrying"/>}
-    {job?.load > 0 && <Glyph name={['gold', 'berry', 'wheat'].includes(job.variety) ? job.variety : 'apple'} className="carrying"/>}
+    {job?.load > 0 && <Glyph name={EXPEDITION_CROPS[job.variety]?.icon ?? (['gold', 'berry', 'wheat'].includes(job.variety) ? job.variety : 'apple')} className="carrying"/>}
     {resting && <SleepLetters className="world-sleep"/>}
     <WorkerSpeech quote={state.quote} workerId={item.id}/>
   </button>{selected && <span className="worker-marker" style={{ ...xy(item), zIndex: WORLD.height + 5, '--offset': `${offset}px` }} aria-hidden="true"><WorkerMarker/></span>}</>;
@@ -239,18 +251,20 @@ const PlantSprite = memo(function PlantSprite({ id, x, y, variety, fruit, dry, g
   if (isFieldCrop(variety)) {
     const label = dry ? `Полить: ${name}` : fruit ? `Собрать: ${name} ×${fruit}` : `${name} · растёт`;
     return <button type="button" className={`map-item berry-item${dry ? ' dry' : ''}`} style={position} aria-label={label} onClick={click}>
-      {variety === 'wheat' ? <WheatArt ripe={fruit > 0} dry={dry} point={{x,y}}/> : <BerryBushArt fruit={fruit} point={{x,y}} drying={dry} watered={!fruit && !dry}/>}
+      {EXPEDITION_CROPS[variety] ? <CropArt variety={variety} ripe={fruit > 0} dry={dry}/>
+        : variety === 'wheat' ? <WheatArt ripe={fruit > 0} dry={dry} point={{x,y}}/> : <BerryBushArt fruit={fruit} point={{x,y}} drying={dry} watered={!fruit && !dry}/>}
       {dry && <span className="fruit-label berry"><Glyph name="water"/></span>}
     </button>;
   }
-  const label = clearing ? `Срубить дерево. ${name}` : `${name}, яблок: ${fruit}`;
+  const label = clearing ? `Срубить дерево. ${name}` : `${name}, плодов: ${fruit}`;
   return <button type="button" className={`map-item tree-item${fruit ? ' ripe' : ''}`}
     data-tutorial-highlight={guided || undefined} style={{ ...position, '--wind-delay': `-${id % 19 * 5}s` }} aria-label={label} onClick={click}>
-    <span key={animation} className={`tree-motion${animation ? ' touched' : ''}`}><AppleTree fruit={fruit} point={{x,y}} variety={variety} grafted={grafted}/></span>
+    <span key={animation} className={`tree-motion${animation ? ' touched' : ''}`}>{variety === 'pear' ? <CropArt variety={variety} ripe={fruit > 0}/>
+      : <AppleTree fruit={fruit} point={{x,y}} variety={variety} grafted={grafted}/>}</span>
   </button>;
 });
 
-function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selectedWorkerId, focusPoint, onPoint, onTree, onWorker, onFlower, onBasket, onSprinkler, onMarket, onWater, onWild, onIndustry, roadStart, reveal, tutorialTarget, plantTarget }) {
+function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selectedWorkerId, focusPoint, onPoint, onTree, onWorker, onFlower, onBasket, onSprinkler, onMarket, onWater, onWild, onIndustry, onLandmark, onSighting, onMushroom, roadStart, reveal, tutorialTarget, plantTarget }) {
   const [hover, setHover] = useState(null);
   const [tap, setTap] = useState(null);
   const tapId = useRef(0);
@@ -303,11 +317,20 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   const accountStall = scientistStall(state);
   const scientistWaiting = state.scientist?.stage === 'offered' || scientistReady(state);
   const driving = new Set(state.industry.tractors.map(tractor => tractor.trip?.driverId));
+  const workingInside = new Map([
+    ...state.industry.workshops.filter(site => site.batch?.workerId).map(site => [site.batch.workerId, site]),
+    ...state.industry.mines.filter(site => site.mineAt && site.minerId).map(site => [site.minerId, site]),
+  ]);
   // Leave room for tall sprites and movements that cross a viewport edge between ticks.
   const camera = panorama.centerPoint;
   const halfWidth = panorama.viewSize.width / (2 * panorama.zoom) + 240;
   const halfHeight = panorama.viewSize.height / (2 * panorama.zoom) + 240;
   const onScreen = point => Math.abs(point.x - camera.x) <= halfWidth && Math.abs(point.y - camera.y) <= halfHeight;
+  const activeSighting = state.exploration?.sighting;
+  const shadowTarget = state.workers.find(worker => worker.id === activeSighting?.workerId);
+  const event = activeSighting && { ...sightingInfo[activeSighting.id], ...activeSighting,
+    ...(shadowTarget ? { x:shadowTarget.x + (shadowTarget.left ? 67 : -67), y:shadowTarget.y + 12 } : {}) };
+  const mushroomSpot = { x:1810, y:2305 };
   const plants = state.trees.filter(onScreen);
   const apples = plants.filter(tree => !isFieldCrop(tree.variety));
   const fertilized = state.upgrades.includes('crop');
@@ -340,7 +363,9 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
     ...(state.shelvesLevel > 0 ? [{ x: HOUSE.x + 63, y: HOUSE.y + 26, id: 'crate-rack', kind: 'crate-rack', level: state.shelvesLevel }] : []),
     ...(state.upgrades.includes('pantry') ? [{ ...STOREHOUSE, id: 'storage', kind: 'storage' }] : []),
     ...state.jobs.filter(job => job.kind === 'manual').map(job => ({ ...job.carrier, id: `courier-${job.id}`, kind: 'manual', level: orchardsById[job.orchardId]?.basketLevel })),
-    ...state.workers.filter(worker => !driving.has(worker.id)).map((item, order) => ({ ...item, kind: 'worker', order })),
+    ...state.workers.filter(worker => !driving.has(worker.id)
+      && (!workingInside.has(worker.id) || distance(worker, workingInside.get(worker.id)) >= 28))
+      .map((item, order) => ({ ...item, kind: 'worker', order })),
   ];
   const ghost = mode && hover;
   const variety = plantingVariety[mode];
@@ -373,7 +398,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
       onClick={event => { if (!panorama.dragged(event) && !event.target.closest('button')) onPoint(panorama.toWorld(event)); }}>
       <div className={`map-world${reveal ? ' reveal-camera' : ''}`} style={{ ...panorama.scene, '--receipt-scale': 1 / panorama.zoom }}>
         <WorldBackdrop/>
-        <svg className="built-roads" width={WORLD.width} height={WORLD.height} viewBox={`${WORLD.x} ${WORLD.y} ${WORLD.width} ${WORLD.height}`} aria-hidden="true">
+        <svg className="built-roads" width={WORLD.width} height={WORLD.height} style={xy(WORLD)} viewBox={`${WORLD.x} ${WORLD.y} ${WORLD.width} ${WORLD.height}`} aria-hidden="true" shapeRendering="crispEdges">
           <defs>
             <pattern id="road-speckles" width="30" height="24" patternUnits="userSpaceOnUse">
               <path d="M2 3h7v3H2zM16 17h5v3h-5zM25 8h4v4h-4z" fill="#e0c494" opacity=".48"/>
@@ -381,7 +406,9 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
             </pattern>
           </defs>
           {state.industry.roads.map(road => <g key={road.id} className={road.level === 2 ? 'paved-road' : 'new-road'}>
-            <line x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/><line x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
+            <line className="road-edge" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
+            <line className="road-fill" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
+            <line className="road-grain" x1={road.from.x} x2={road.to.x} y1={road.from.y} y2={road.to.y}/>
           </g>)}
           {researchSites(state).length > 0 && powerNetworks(state).flatMap(net => net.links.map(([from,to]) =>
             <line key={from.id + to.id} className="research-wire" x1={from.x} y1={from.y - 25} x2={to.x} y2={to.y - 25}/>))}
@@ -419,6 +446,26 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         })}
         {plantTarget && <div className="tutorial-plant-target" style={xy(plantTarget)} aria-hidden="true"><Glyph name="seed"/></div>}
         {onScreen(PICNIC_SPOT) && <PicnicScene/>}
+        {state.exploration?.relic && onScreen(state.exploration.relic) && <div className="map-item landmark-item" style={xy(state.exploration.relic)}>
+          <LandmarkArt kind="relic"/><span className="basket-label">Статуя ёжичьего божества</span>
+        </div>}
+        {ghost && mode === 'relic' && <div className={`plant-preview industry-ghost${relicSite(state,hover) ? ' allowed' : ''}`} style={xy(hover)}>
+          <LandmarkArt kind="relic"/>
+        </div>}
+        {event && onScreen(event) && (['basket','tournament','picnicBasket','train'].includes(event.id) && !event.collected ? <button type="button"
+          className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y }}
+          aria-label={event.id === 'basket' ? 'Поймать корзинку' : event.title} onClick={mouse => guard(onSighting)(mouse,event.id)}><SightingArt event={event}/></button>
+          : <div className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y - 1, pointerEvents:'none' }} aria-label={event.title}>
+            <SightingArt event={event} worker={shadowTarget}/>
+          </div>)}
+        {expeditionSites(state).filter(onScreen).map(site => <button key={site.id} type="button"
+          className={`map-item landmark-item${site.event ? ' temporary' : ''}${state.exploration?.active.some(trip => trip.site === site.id) ? ' active' : ''}`}
+          style={{ ...xy(site), zIndex:site.y - WORLD.y }} onClick={event => guard(onLandmark)(event,site.id)}>
+          <LandmarkArt kind={site.kind}/><span className="basket-label">{site.name}</span>
+        </button>)}
+        {state.trade.sales >= EXPEDITION_SALES && (state.exploration?.mushroomsAt ?? 0) <= state.time && onScreen(mushroomSpot) &&
+          <button type="button" className="map-item forest-mushrooms" style={{ ...xy(mushroomSpot),zIndex:mushroomSpot.y-WORLD.y }}
+            aria-label="Собрать лесные грибы" onClick={guard(onMushroom)}><CropArt variety="mushroom" ripe/></button>}
         {things.filter(onScreen).map(item => <MapSprite key={item.id} item={item} state={state} handlers={handlers} mode={mode}
           selected={item.id === selectedWorkerId} guided={tutorialTarget === item.id}
           receipts={receiptsBySite.get(item.kind === 'stall' ? `stall:${item.stallId}` : item.id)}/>)}
@@ -438,7 +485,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         {ghost && eligibleBuilding && <div className={`plant-preview industry-ghost ${buildSite ? 'allowed' : ''}`} style={xy(buildSite ?? hover)}>
           <IndustryArt site={{ kind: building }}/></div>}
         {ghost && !tradePlacement && !building && mode !== 'assign' && mode !== 'clear' && <div className={`plant-preview ${valid ? 'allowed' : ''}${placingSprinkler ? ' sprinkler-preview' : planting ? ' tree-preview' : ''}`} style={{ ...xy(hover), zIndex: WORLD.height + 4 }} aria-hidden="true">
-          {planting ? variety === 'wheat' ? <WheatArt dry point={hover}/> : variety === 'berry' ? <BerryBushArt fruit={0} point={hover} drying/> : <AppleTree fruit={0} variety={variety} point={hover}/> : placingSprinkler ? <SprinklerArt spray={false} level={orchardsById[orchardId]?.irrigationLevel}/> : <BasketArt level={orchardsById[orchardId]?.basketLevel}/>}
+          {planting ? EXPEDITION_CROPS[variety] ? <CropArt variety={variety} dry/> : variety === 'wheat' ? <WheatArt dry point={hover}/> : variety === 'berry' ? <BerryBushArt fruit={0} point={hover} drying/> : <AppleTree fruit={0} variety={variety} point={hover}/> : placingSprinkler ? <SprinklerArt spray={false} level={orchardsById[orchardId]?.irrigationLevel}/> : <BasketArt level={orchardsById[orchardId]?.basketLevel}/>}
         </div>}
       </div>
     </div>;
@@ -520,6 +567,23 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
       <button type="button" className="pixel-button mini" disabled={!state.industry.wheatSeeds} aria-pressed={mode === 'plantWheat'} onClick={() => setMode(mode === 'plantWheat' ? null : 'plantWheat')}>{icon('wheat', `Пшеница ×${state.industry.wheatSeeds}`)}</button>
       <Tooltip label="Купить семена пшеницы"><button type="button" className="pixel-button mini" aria-label="Купить семена пшеницы за 35 монет" disabled={state.trade.coins < 35} onClick={() => dispatch('buyWheatSeed')}>{icon('coin', 35)}</button></Tooltip>
     </div>}
+    {Object.entries(EXPEDITION_CROPS).filter(([key]) => expeditionStock(state,key) > 0).map(([key,crop]) => {
+      const action = `plant:${key}`;
+      const available = (!crop.field || state.trade.berryFarm) && (!crop.research || hasResearch(state,crop.research));
+      return <div className="shop-row regional-seed" key={key}>
+        <button type="button" className="pixel-button mini" aria-pressed={mode === action} disabled={!available}
+          onClick={() => setMode(mode === action ? null : action)}>{icon(crop.icon,`${crop.seed} ×${expeditionStock(state,key)}`)}</button>
+        {!available && <small>{crop.research && !hasResearch(state,crop.research) ? 'Нужно исследование' : 'Нужна ферма'}</small>}
+      </div>;
+    })}
+    {farm && hasResearch(state,'farmGlass') && <button type="button" className="pixel-button shop-tool"
+      disabled={farm.glazed || state.trade.coins < 850} onClick={() => dispatch('glazeFarm',{orchardId:orchard.id})}>
+      {icon('water',farm.glazed ? 'Теплица установлена' : 'Установить теплицу · 850 монет')}
+    </button>}
+    {!orchard && hasDiscovery(state,'monolith') && !state.exploration.relic && <button type="button" className="pixel-button shop-tool"
+      aria-pressed={mode === 'relic'} onClick={() => setMode(mode === 'relic' ? null : 'relic')}>
+      {icon('gold','Установить статую ёжичьего божества')}
+    </button>}
     {state.upgrades.includes('clearing') && <button type="button" className="pixel-button shop-tool" aria-pressed={mode === 'clear'}
       onClick={() => setMode(mode === 'clear' ? null : 'clear')}>{icon('axe', mode === 'clear' ? 'Убрать топор' : 'Убрать растение')}</button>}
     {state.unlocked && <div className="shop-projects">
@@ -617,6 +681,8 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
   const capacity = groupCapacity(state);
   const places = workplaces(state);
   const [editor, setEditor] = useState(null);
+  const [sort, setSort] = useState('roster');
+  const sortedWorkers = sort === 'roster' ? state.workers : [...state.workers].sort((a,b) => b.stats[sort] - a.stats[sort] || a.name.localeCompare(b.name,'ru'));
   const editorButton = useRef(null);
   const recruit = state.recruitOffer;
   const perk = PERKS[recruit?.perk];
@@ -642,9 +708,12 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
     {state.workers.length > 0 && <nav className="team-launchers" aria-label="Команда">
       <button type="button" className="pixel-button mini" onClick={() => onTeam('assign')}>{icon('hedgePair','Назначить группу')}</button>
       <button type="button" className="pixel-button mini" onClick={() => onTeam('presets')}>{icon('save','Наборы')}</button>
+      <button type="button" className="pixel-button mini" onClick={() => onTeam('records')}>{icon('table','Статистика')}</button>
     </nav>}
+    {state.workers.length > 1 && <GameSelect label="Сортировка" value={sort}
+      options={[{value:'roster',label:'Порядок найма'},...Object.entries(STAT_INFO).map(([value,{label}]) => ({value,label}))]} onChange={setSort}/>}
     <LodgePanel state={state} dispatch={dispatch} guided={tutorialTarget === 'lodge'}/>
-    {state.workers.map(worker => {
+    {sortedWorkers.map(worker => {
       const favorite = state.favorites.includes(worker.id);
       const kind = editor?.id === worker.id ? editor.kind : null;
       const place = places.find(item => item.id === workerWorkplace(worker));
@@ -738,7 +807,7 @@ function BeginnerCue({ task, apples, hidden, hint, onLocate }) {
 }
 
 function downloadSave(state) {
-    const json = JSON.stringify(state);
+    const json = encodeSave(state);
     if (globalThis.OrchardAndroid) {
       globalThis.OrchardAndroid.exportSave(json);
       return;
@@ -817,6 +886,8 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   const [research, openResearch] = useState(null);
   const [team, openTeam] = useState(null);
   const [goalsOpen, openGoals] = useState(false);
+  const [expeditionId, openExpedition] = useState(null);
+  const [sightingOpen, openSighting] = useState(false);
   const [pinGoal, setPinGoal] = useState(() => {
     try { return localStorage.getItem('orchard-hide-goal') !== '1'; } catch { return true; }
   });
@@ -829,7 +900,8 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   const restoreShop = useRef(false);
   const market = stallById(state, marketId);
   const variety = plantingVariety[planting];
-  const plantingCount = { red:state.seeds, gold:state.goldSeeds, forest:state.forestSeeds, berry:state.trade.berrySeeds, wheat:state.industry.wheatSeeds }[variety];
+  const plantingCount = EXPEDITION_CROPS[variety] ? expeditionStock(state,variety)
+    : { red:state.seeds, gold:state.goldSeeds, forest:state.forestSeeds, berry:state.trade.berrySeeds, wheat:state.industry.wheatSeeds }[variety];
   const mode = variety && !plantingCount ? null : planting;
   const selected = state.orchards.find(item => item.id === selectedOrchard);
   const orchard = selected ?? state.orchards[0];
@@ -839,7 +911,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   const beginner = beginnerTask(state);
   const goals = gardenGoals(state);
   const showGoal = !beginner && !mode && pinGoal && goals.length > 0;
-  const otherDialog = Boolean(market || industry || research || treeOpen || saveOpen || team || goalsOpen);
+  const otherDialog = Boolean(market || industry || research || treeOpen || saveOpen || team || goalsOpen || expeditionId || sightingOpen);
   const reveal = !otherDialog && state.perkReveals?.[0];
   const chapter = beginner && state.apples > 0 && state.apples < beginner.goal && !acknowledged.includes(STOCK_LESSON.id)
     ? STOCK_LESSON : beginner?.chapter;
@@ -933,6 +1005,12 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
       }
       dispatch(mode === 'market' ? 'placeMarket' : mode === 'garden' ? 'placeGarden' : mode === 'moveGarden' ? 'moveGarden' : 'placeFarm',
         { point, stallId: movingStall, moving, orchardId: selected?.id });
+      changeMode(null);
+      return;
+    }
+    if (mode === 'relic') {
+      if (!relicSite(state,point)) { setError('Для статуи нужна свободная поляна.'); return; }
+      dispatch('placeRelic',{point});
       changeMode(null);
       return;
     }
@@ -1091,6 +1169,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   else if (mode === 'market') tutorial = 'Выбери свободную обочину для лавки';
   else if (landModes.includes(mode)) tutorial = mode === 'garden' ? 'Выбери поляну для яблоневого сада' : 'Выбери поляну для фермы';
   else if (mode === 'clear') tutorial = 'Нажми на растение, чтобы убрать его';
+  else if (mode === 'relic') tutorial = 'Выбери место для статуи. Рядом с ней ёжики отсыпаются быстрее.';
   else if (assigning) tutorial = `${assigning.name}: выбери сад на карте`;
   else if (placingSprinkler) tutorial = `Выбери место для разбрызгивателя — ${orchardName(orchard.id)}`;
   else if (mode === 'basket') tutorial = `Выбери место для корзины — ${orchardName(orchard.id)}`;
@@ -1102,7 +1181,8 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         if (mode === 'clear') { dispatch('removeTree', { id: tree.id }); changeMode(null); return; }
         if (mode) { setError('Это место уже занято.'); return; }
         if (isFieldCrop(tree.variety) && !tree.fruit && tree.readyAt === null) {
-          if (!state.trade.canWater) setError('Набери воду у отмеченного берега.');
+          if (riverDry(state)) setError('Река обмелела. Полив возобновится, когда вернётся вода.');
+          else if (!state.trade.canWater) setError('Набери воду у отмеченного берега.');
           else { setError(null); dispatch('waterPlant', { id: tree.id }); }
           return;
         }
@@ -1116,8 +1196,19 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         if (String(site.id).startsWith('research:')) { if (researchOpen) openResearch(site.id); }
         else setIndustry(site.id === 'house' ? 'overview' : site.id);
       }}
-      onWater={({ orchardId }) => { dispatch('refillCan', { orchardId }); setError(null); }}
-      onWild={item => dispatch('pickWild', { id: item.id })}/>
+      onWater={({ orchardId }) => {
+        if (riverDry(state)) setError('Река обмелела. Сейчас воду набрать нельзя.');
+        else { dispatch('refillCan', { orchardId }); setError(null); }
+      }}
+      onWild={item => { if (!mode) dispatch('pickWild', { id: item.id }); }}
+      onLandmark={id => { if (!mode) openExpedition(id); }}
+      onSighting={id => {
+        if (mode) return;
+        if (id === 'tournament') openSighting(true);
+        else if (id === 'basket') dispatch('collectStrayBasket');
+        else dispatch('collectSighting',{id});
+      }}
+      onMushroom={() => { if (!mode) dispatch('gatherForestMushrooms'); }}/>
     <div className="hud">
       <button type="button" className="pixel-button square game-menu-toggle" aria-label="Главное меню" onClick={onMenu}><Glyph name="menu"/></button>
       <div className="resources pixel-window" aria-label="Ресурсы"><Hardware/>
@@ -1191,7 +1282,10 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
       try { localStorage.setItem('orchard-hide-goal', pinGoal ? '1' : '0'); } catch { /* Optional preference. */ }
       setPinGoal(!pinGoal);
     }} onClose={() => openGoals(false)} onNavigate={navigateGoal}/>}
-    {team && <TeamScreen state={state} dispatch={dispatch} initialTab={team} onClose={() => openTeam(null)}/>}
+    {team === 'records' ? <WorkBoard state={state} onClose={() => openTeam(null)}/>
+      : team && <TeamScreen state={state} dispatch={dispatch} initialTab={team} onClose={() => openTeam(null)}/>}
+    {expeditionId && <ExpeditionScreen state={state} id={expeditionId} dispatch={dispatch} onClose={() => openExpedition(null)}/>}
+    {sightingOpen && <SightingScreen event={state.exploration?.sighting} dispatch={dispatch} onClose={() => openSighting(false)}/>}
     {treeOpen && <UpgradeTree state={state} dispatch={dispatch} onClose={closeTree}/>}
     {saveOpen && <SaveTransfer state={state} onClose={() => setSaveOpen(false)} onImport={onImport}/>}
     {market && <MarketScreen key={market.id} state={state} stall={market} dispatch={dispatch} onClose={() => setMarketId(null)}

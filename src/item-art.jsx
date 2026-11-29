@@ -1,4 +1,38 @@
 const shapes = {
+  potato: [
+    ['#503630','M2 7h2V5h3V3h5v2h3v4h1v3h-3v2H5v-1H1V8h1z'],
+    ['#bb8656','M3 8h3V5h6v2h2v5h-4v1H5v-1H2V9h1z'],
+    ['#e3b576','M5 7h2V5h4v2H8v2H5zM11 8h2v1h-2z'],
+  ],
+  beet: [
+    ['#324c40','M3 1h3v2h2v3h1V3h2V1h3v4h-3v3H5V5H3z'],
+    ['#52263c','M4 6h8v2h3v5h-4v2H8v1H7v-2H4v-2H2V8h2z'],
+    ['#9d4663','M5 7h6v2h2v3H6v-1H4V9h1z'],
+    ['#d87581','M6 8h4v1H6zm-1 2h2v1H5z'],
+  ],
+  carrot: [
+    ['#365745','M5 1h2v2h2v1h2V2h2V1h2v4h-3v2H8V5H5z'],
+    ['#a34f35','M8 5h5v2h2v3h-3v2h-3v2H6v1H2v-3h2v-2h2V7h2z'],
+    ['#e69447','M9 6h3v2h1v1h-3v2H7v2H4v-1h2v-2h2V8h1z'],
+    ['#ffcb65','M9 6h3v2H9zM6 10h3v1H6z'],
+  ],
+  mushroom: [
+    ['#422d3b','M5 2h7v2h2v2h2v4h-5v4h2v2H4v-2h2v-4H1V6h2V4h2z'],
+    ['#e6bd8e','M7 9h3v5h1v1H6v-1h1z'],
+    ['#aa6050','M5 4h7v2h2v3H2V7h2V5h1z'],
+    ['#e29170','M6 4h5v2H8v1H4V6h2zM11 7h2v1h-2z'],
+  ],
+  pear: [
+    ['#43523a','M8 0h3v3h3v2h-4v3h2v2h2v4h-2v2H4v-1H2v-5h2V8h2V4h2z'],
+    ['#a9b757','M8 5h2v4h2v2h1v3h-2v1H5v-1H3v-3h2V9h2V6h1z'],
+    ['#e0d779','M8 6h1v4H7v3H5v-2h1V9h2zM10 12h2v1h-2z'],
+  ],
+  marshBerry: [
+    ['#2a4846','M5 2h2v2h2V2h3v3h3v2h-2v2H4V7H1V5h4z'],
+    ['#303849','M5 6h7v2h3v5h-3v2H6v-1H3v-2H1V9h2V7h2z'],
+    ['#655684','M5 7h6v2h2v3h-3v2H6v-1H3V9h2z'],
+    ['#a885a9','M5 8h4v2H5zm5 3h2v1h-2z'],
+  ],
   flour: [
     ['#412a38','M3 4h2V2h7v2h2v3h-2v1h2v3h1v3h-2v1H3v-1H1v-3h1V8h2V7H2V4z'],
     ['#a66d50','M4 6h8v2h1v3h1v3H2v-3h1V8h1z'],
@@ -76,6 +110,19 @@ const shapes = {
     ['#f4ffd9','M6 10h1v2H6z'],
   ],
 };
+
+export function CropArt({ variety, ripe, dry }) {
+  const paths = shapes[variety];
+  return <svg className="crop-art" viewBox="0 0 48 35" shapeRendering="crispEdges" aria-hidden="true">
+    <path fill="#554538" opacity=".68" d="M2 27h44v5h-6v3H7v-2H2z"/>
+    {variety === 'pear' && <path fill="#6a4f43" d="M21 33V15h5v18z"/>}
+    {(variety === 'pear' || variety === 'marshBerry') &&
+      <path fill={dry ? '#736443' : '#597947'} d="M4 26v-7h5v-8h5V6h7V2h9v5h6v6h7v6h3v9H5z"/>}
+    {[[4,13],[16,8],[28,15]].map(([x,y]) => ripe ? <g key={x} transform={`translate(${x} ${y})`}>
+      {paths.map(([fill,d],index) => <path key={index} fill={fill} d={d}/>)}
+    </g> : <path key={x} fill={dry ? '#9c8559' : '#8ead5a'} d={`M${x+5} 30v-6h-3v-3h3v2h2v-4h3v5H${x+8}v6z`}/>)}
+  </svg>;
+}
 
 export function ItemGlyph({ name, className }) {
   return <svg className={className} viewBox="0 0 16 16" aria-hidden="true" shapeRendering="crispEdges">

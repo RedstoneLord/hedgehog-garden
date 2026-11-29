@@ -63,11 +63,11 @@ test('each additional berry farm has its own bushes, water source, and workplace
   state.trade.berryKnown = true;
   state.trade.marketUpgrades = 2;
   state = act(state, 'placeFarm', { point: farmSpot });
-  assert.equal(landPrice(state, true), 2500);
+  assert.equal(landPrice(state, true), 2000);
   assert.equal(act(state, 'placeFarm', { point: farmSpot }), state);
   state = act(state, 'placeFarm', { point: secondFarm });
-  assert.equal(state.trade.coins, 16_500);
-  assert.equal(landPrice(state, true), 6250);
+  assert.equal(state.trade.coins, 17_000);
+  assert.equal(landPrice(state, true), 4000);
   assert.equal(state.trade.berrySeeds, 4);
   state = act(state, 'plant', { point: farmSpot, variety: 'berry' });
   state = act(state, 'plant', { point: secondFarm, variety: 'berry' });
@@ -92,7 +92,7 @@ test('each additional berry farm has its own bushes, water source, and workplace
   state = act(state, 'placeFarm', { point: movedFarm, moving: true, orchardId: 'berry-2' });
   assert.deepEqual(plotBounds(state, 'berry'), firstPlot);
   assert.deepEqual({ x: state.trees[1].x, y: state.trees[1].y }, movedFarm);
-  assert.equal(landPrice(state, true), 6250);
+  assert.equal(landPrice(state, true), 4000);
   assert.deepEqual(importGame(JSON.stringify(state)), state);
 });
 
@@ -533,7 +533,7 @@ test('stall perks speed up service and average carrying perks increase a resuppl
   worker.stats.handling = 5;
   const visit = {kind:'vendor',stallId:stall.id,customerId:customer.id};
   assert.equal(moveTradeJob(state,visit,worker,100,.1,HOUSE),false);
-  assert.equal(visit.until - state.time,(11500-5*720)*.93);
+  assert.equal(visit.until - state.time,(11900-5*800)*.65*.93);
 
   Object.assign(worker,HOUSE,{perk:'satchel'});
   worker.stats.strength = 5;

@@ -62,19 +62,18 @@ export function rollPerk(roll, choice) {
 }
 
 const uniqueJobs = {
-  harvest: ['orchardEye','Зоркий садовник','За поход берёт на два плода больше.','apple',{carry:2},.000013],
-  water: ['rainmaker','Дождевик','Поливает два дополнительных растения.','water',{extraWater:2},.00010],
-  forage: ['berryWhisperer','Ягодный след','Приносит восемь дополнительных диких ягод.','berry',{extraBerries:8},.00013],
-  scout: ['woodlandSense','Чутьё леса','Замечает цветы на 180 шагов дальше.','flower',{detect:180},.00035],
-  vendor: ['silverTongue','Серебряный язык','За лично обслуженный заказ получает на 12% больше монет.','coin',{sale:.12},.00017],
-  haul: ['bridgekeeper','Хранитель моста','Идёт с полной корзиной на 35% быстрее.','fastBasket',{haul:1.35},.00016],
+  harvest: ['orchardEye','Зоркий садовник','Собирает урожай сразу с трёх соседних растений, если в корзине хватает места.','apple',{},.000013],
+  water: ['rainmaker','Дождевик','Сам поливает ближайшие сухие посадки.','water',{},.00010],
+  forage: ['berryWhisperer','Ягодный след','Собирает вдвое больше диких ягод. Через две секунды созревает другой куст.','berry',{},.00013],
+  scout: ['woodlandSense','Чутьё леса','Собранный цветок бодрости действует на минуту дольше.','flower',{},.00035],
+  vendor: ['silverTongue','Нэпман','Обслуживает до двух заказов сразу. Требуется на 30% меньше товаров, оплата на 30% выше.','coin',{},.00017],
+  haul: ['bridgekeeper','Мастер корзинки','Создаёт три медленные корзинки с бонусным грузом. Ускоряет себя и ближайших ёжиков с корзинками на 30%.','fastBasket',{haul:1.3},.00016],
   restock: ['longHauler','Дальний рейс','Берёт на 18 товаров больше за пеший рейс.','crate',{cargo:18},.00016],
-  driver: ['roadCaptain','Капитан дороги','Ведёт трактор на 25% быстрее.','fastBasket',{drive:1.25,refuel:2},.00018],
-  maker: ['batchMaster','Мастер партии','Добавляет одну единицу продукции в партию.','table',{batch:1},.00017],
-  buyer: ['sharpBuyer','Знаток торговли','Покупает банки на 15% дешевле.','coin',{buy:.85},.00031],
-  miner: ['stoneListener','Друг камня','Добывает по два дополнительных куска угля.','soil',{coal:2},.00018],
-  researcher: ['brightSpark','Живая искра','Зарабатывает ОИ на 30% быстрее.','speed',{research:1.3},.00022],
-  operator: ['steadyCurrent','Ровный ток','Генератор меньше изнашивается под его присмотром.','fuel',{wear:.55,repair:.8,fuelCarry:4},.00036],
+  driver: ['roadCaptain','Капитан дороги','Трактор под его управлением ездит без топлива.','fastBasket',{},.00018],
+  maker: ['batchMaster','Стахановец','Готовит в 2,5 раза больше за партию. Работа занимает в полтора раза больше времени.','table',{},.00017],
+  miner: ['stoneListener','Майнкрафтер','Копает на 25% быстрее. В 5% циклов добывает впятеро больше угля.','soil',{mine:.8},.00018],
+  researcher: ['brightSpark','Альберт и Эйнштейн','Приносит на 20% больше очков. Его копия занимается отдельным проектом.','speed',{research:1.2},.00022],
+  operator: ['steadyCurrent','Ровный Ток','Защищает генераторы в радиусе 50 метров. При работе в сети питает две малые машины.','fuel',{},.00036],
 };
 for (const [id,name,desc,icon,effects] of Object.values(uniqueJobs)) PERKS[id] = { name,desc,icon,effects,tier:'unique' };
 
@@ -98,7 +97,7 @@ export function movementPerks(state, worker) {
   return perkEffect(worker,'speed',1) * bloom;
 }
 export const freightPerkBonus = worker => perkEffect(worker, 'cargo') + 2 * perkEffect(worker, 'carry');
-export const canImproveFactoryBatch = worker => (worker?.stats?.dexterity ?? 5) > 5 || perkEffect(worker, 'craft', 1) < 1 || perkEffect(worker, 'batch') > 0;
+export const canImproveFactoryBatch = worker => (worker?.stats?.dexterity ?? 5) > 5 || perkEffect(worker, 'craft', 1) < 1 || workerPerks(worker).includes('batchMaster');
 
 const percent = value => Math.round(value * 100);
 const jobNotes = {

@@ -132,7 +132,8 @@ test('a red tractor delivers finished goods to an accepted order and a save pres
   state = importGame(JSON.stringify(state));
   for (let n = 0; n < 100 && !state.industry.deliveries; n++) state = advance(state, 200);
   assert.equal(state.industry.deliveries, 1);
-  assert.equal(stockCount(state, 'fuel') + state.industry.tractors[0].tank, 2);
+  assert.ok(stockCount(state, 'fuel') + state.industry.tractors[0].tank > 2);
+  assert.ok(stockCount(state, 'fuel') + state.industry.tractors[0].tank < 3);
   const destination = state.trade.stalls[0];
   assert.ok(canServe(destination, destination.customers[0].order));
   const coins = state.trade.coins;
@@ -274,7 +275,7 @@ test('one tractor takes a reserved shipment to two nearby stalls without spendin
   state = importGame(JSON.stringify(state));
   for (let n = 0; n < 150 && state.industry.deliveries < 2; n++) state = advance(state, 200);
   assert.deepEqual(state.trade.stalls.map(stall => stall.stock.pie), [5, 5]);
-  assert.equal(state.industry.tractors[0].tank, 1);
+  assert.ok(state.industry.tractors[0].tank > 1 && state.industry.tractors[0].tank < 2);
 });
 
 test('crafting perks carry from workshops into optional factory tuning and respect their output buffer', () => {
@@ -287,8 +288,8 @@ test('crafting perks carry from workshops into optional factory tuning and respe
   state.industry.workshops[0].inputs.apples = 48;
   state = advance(state,85);
   let shop = state.industry.workshops[0];
-  assert.equal(shop.batch.amount,RECIPES.slices.amount + 1);
-  assert.ok(Math.abs((shop.batch.until - state.time) - RECIPES.slices.ms * .92 / 1.18) < 1e-7);
+  assert.equal(shop.batch.amount,RECIPES.slices.amount * 2.5);
+  assert.ok(Math.abs((shop.batch.until - state.time) - RECIPES.slices.ms * 1.5 * .92 / 1.18) < 1e-7);
   shop.level = 3;
   shop.inputs.fuel = 6;
   shop.batch = null;
@@ -296,8 +297,8 @@ test('crafting perks carry from workshops into optional factory tuning and respe
   shop = state.industry.workshops[0];
   assert.equal(shop.batch.method,'factory');
   assert.equal(shop.batch.workerId,id);
-  assert.equal(shop.batch.amount,RECIPES.slices.amount + 1);
-  assert.equal(shop.batch.until - state.time,RECIPES.slices.ms * .92 / 2);
+  assert.equal(shop.batch.amount,RECIPES.slices.amount * 2.5);
+  assert.equal(shop.batch.until - state.time,RECIPES.slices.ms * 1.5 * .92 / 2);
   assert.ok(importGame(JSON.stringify(state)));
 
   shop.batch = null;
@@ -319,25 +320,28 @@ test('mining perks are applied at the start and survive a rest or reload before 
   state = act(state,'assignWorkplace',{id,place:siteId});
   Object.assign(state.workers[0],COAL_SITES[1],{perks:['iron','stoneListener'],stamina:1});
   state.workers[0].stats.strength = 5;
+  state.miningRandom = 1972;
   state = advance(state,85);
-  assert.equal(state.industry.mines[0].mineAt - state.time,6750);
-  assert.equal(state.industry.mines[0].pendingCoal,8);
+  assert.ok(Math.abs(state.industry.mines[0].mineAt - state.time - 5400) < 1e-7);
+  assert.equal(state.industry.mines[0].pendingCoal,30);
   assert.equal(state.workers[0].stamina,0);
   state = importGame(JSON.stringify(state));
   assert.ok(state);
-  state = advance(state,6750);
-  assert.equal(state.industry.mines[0].coal,8);
+  state = advance(state,5401);
+  assert.equal(state.industry.mines[0].coal,30);
   assert.equal(state.industry.mines[0].pendingCoal,undefined);
 });
 
-test('the tractor driver perk increases fuel collected without spending additional fuel', () => {
+test('Капитан дороги skips refuelling and can start a trip on an empty tank', () => {
   const state = build(act(ready(),'unlockProduction'),'tractor',tractor);
   const vehicle = state.industry.tractors[0];
   const driver = state.workers[0];
   Object.assign(vehicle,HOUSE,{tank:0});
   Object.assign(driver,HOUSE,{workRole:'driver',siteId:vehicle.id,perk:'roadCaptain'});
   state.industry.stock.fuel = 12;
+  state.orchards[0].ready.push({red:10,gold:0});
   advanceIndustry(state,.1,()=>{});
-  assert.equal(vehicle.tank,6);
-  assert.equal(stockCount(state,'fuel'),6);
+  assert.equal(vehicle.trip?.item,'basket');
+  assert.equal(vehicle.tank,0);
+  assert.equal(stockCount(state,'fuel'),12);
 });

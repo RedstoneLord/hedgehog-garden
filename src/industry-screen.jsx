@@ -2,13 +2,15 @@ import { estateMapAreas, estateMapSites, visibleEstateLinks } from './estate-map
 import landscape from './pixel-landscape.png?inline';
 import { SCIENTIST_GOODS, scientistStall, scientistInTransit } from './commission.js';
 import { hasResearch, powerNetworks, researchSites, stationLabel } from './research.js';
+import { hasDiscovery } from './expeditions.js';
+import { riverDistance } from './terrain.js';
 import { WORLD } from './terrain.js';
 import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Glyph } from './art.jsx';
 import { IndustryArt } from './industry-art.jsx';
-import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, ROAD_PRICE, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice } from './industry.js';
+import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice } from './industry.js';
 import { orchardName } from './orchard.js';
 import { plotBounds } from './game.js';
 import { soilRate } from './siting.js';
@@ -36,6 +38,8 @@ function FreightControl({ state, id, dispatch }) {
   return <div className="industry-buttons">
     <GameSelect label="Приоритет доставки" value={state.industry.priority[id] ?? 1} onChange={priority => dispatch('setFreight', { id, priority })}
       options={[{value:1,label:'Обычный'},{value:2,label:'Высокий'},{value:3,label:'Срочный'}]}/>
+    {id !== 'house' && <GameSelect label="Резерв на товар" value={state.industry.reserves?.[id] ?? 0}
+      options={[0,10,25,50,100,250,500].map(value => ({value,label:String(value)}))} onChange={reserve => dispatch('setFreight',{id,reserve})}/>}
     <button type="button" className="pixel-button mini" aria-pressed={Boolean(state.industry.paused[id])}
       onClick={() => dispatch('setFreight', { id, paused: !state.industry.paused[id] })}>
       {state.industry.paused[id] ? 'Возобновить перевозки' : 'Приостановить перевозки'}
@@ -49,9 +53,14 @@ function Workshop({ site, state, send }) {
   const progress = site.batch ? Math.max(0, (site.batch.until - state.time) / 1000) : 0;
   return <>
     {site.automatic === false && <p className="shortage">Автоматическая смена на паузе. Ручное приготовление доступно.</p>}
-    <div className="industry-recipe"><GameSelect label="Рецепт" value={site.recipe} onChange={key => send('chooseRecipe', { key })}
-      options={Object.entries(RECIPES).filter(([key, item]) => key === site.recipe || site.level >= item.level && (key !== 'biofuel' || hasResearch(state,key)))
-        .map(([key]) => ({ value: key, label: GOODS[key].label }))}/></div>
+    {site.riverMill ? <p>Мельница использует течение реки и мелет пшеницу автоматически.</p>
+      : <div className="industry-recipe"><GameSelect label="Рецепт" value={site.recipe} onChange={key => send('chooseRecipe', { key })}
+        options={Object.entries(RECIPES).filter(([key, item]) => key === site.recipe || site.level >= item.level && recipeUnlocked(state,key))
+          .map(([key]) => ({ value: key, label: GOODS[key].label }))}/></div>}
+    {!site.riverMill && site.level === 1 && hasDiscovery(state,'mill') && <button type="button" className="pixel-button mini"
+      disabled={!!site.batch || state.trade.coins < 680 || riverDistance(site) > 190} onClick={() => send('convertRiverMill')}>
+      Переделать в речную мельницу · 680 монет
+    </button>}
     <div className="industry-ingredients">{Object.entries(recipe.needs).map(([item, qty]) => (
       <Tooltip key={item} label={GOODS[item].label} detail={`На станции ${site.inputs[item] ?? 0} · на складах ${stockCount(state, item)}`}>
         <span tabIndex={0} className={(site.inputs[item] ?? 0) < qty ? 'shortage' : ''}><Good item={item} qty={qty}/> · на месте {site.inputs[item] ?? 0}</span>
@@ -108,7 +117,7 @@ function StatusBoard({ state, onFocus }) {
 
 const zoneColors = { home:'#f2aa6a', garden:'#d2f293', stall:'#f6d685', production:'#f68f7c', research:'#8aeeec' };
 const categoryGoods = {
-  all:['Все', Object.keys(GOODS)], crops:['Урожай', ['apples','berries','wheat']],
+  all:['Все', Object.keys(GOODS)], crops:['Урожай', ['apples','berries','wheat','potatoes','beets','carrots','mushrooms','pears','marshBerries']],
   ingredients:['Ингредиенты', ['flour','jars','provisions']], outputs:['Продукты', Object.keys(GOODS).filter(key => GOODS[key].value)],
   fuel:['Топливо', ['coal','fuel','biofuel']],
 };
@@ -215,6 +224,8 @@ function Warehouse({ state, onFocus, dispatch }) {
           {incomingGoods(state,id,item) > 0 && <small> · в пути {incomingGoods(state,id,item)}</small>}
         </div>)}</div>
         <button type="button" className="pixel-button mini" onClick={() => onFocus(site)}>Показать на карте</button>
+        {state.industry.unlocked && home && <GameSelect label="Резерв на товар" value={state.industry.reserves?.[id] ?? 0}
+          options={[0,10,25,50,100,250,500].map(value => ({value,label:String(value)}))} onChange={reserve => dispatch('setFreight',{id,reserve})}/>}
       </section>;
     })}</div>
     {state.scientist && <section className="pixel-window industry-panel warehouse-panel">
@@ -314,7 +325,7 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
                 </div>
                 <StationUpgrades site={site} state={state} send={send}/></>}
               {site.kind === 'tractor' && <p>{site.trip ? `Рейс · ${GOODS[site.trip.item]?.label ?? 'корзины'} ×${site.trip.amount} · ${site.trip.loaded ? 'к получателю' : 'к месту погрузки'}` :
-                !staff.length ? 'Назначь водителя в профиле ёжика.' : !site.tank && !stockCount(state, 'fuel') ? 'Ждёт топливо' : 'Ждёт подходящий груз и дорогу'} · Топливо: {site.tank ?? 0}</p>}
+                !staff.length ? 'Назначь водителя в профиле ёжика.' : !site.tank && !stockCount(state, 'fuel') ? 'Ждёт топливо' : 'Ждёт подходящий груз и дорогу'} · Топливо: {Number((site.tank ?? 0).toFixed(1))}</p>}
               {isStockSite(site) && <><p>Запасы хранятся здесь. Другие станции получают их доставкой.</p>
                 <div className="industry-stock">{Object.entries(site.stock ?? {}).filter(([, qty]) => qty > 0).map(([item, qty]) => <Good key={item} item={item} qty={qty}/>)}</div></>}
               {industryOpen && <FreightControl id={site.id} state={state} dispatch={dispatch}/>}

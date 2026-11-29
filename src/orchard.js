@@ -25,15 +25,25 @@ export const orchardName = id => {
   return berries ? `Ферма ${berries[1]}` : undefined;
 };
 
+export const EXPEDITION_CROPS = {
+  potato: { label:'Картофель', seed:'Семенной картофель', yield:9, regrowth:14500, value:0, good:'potatoes', icon:'potato', field:true },
+  beet: { label:'Свёкла', seed:'Семена свёклы', yield:8, regrowth:18000, value:0, good:'beets', icon:'beet', field:true },
+  carrot: { label:'Морковь', seed:'Семена моркови', yield:10, regrowth:15500, value:0, good:'carrots', icon:'carrot', field:true },
+  mushroom: { label:'Грибы', seed:'Грибница', yield:6, regrowth:21000, value:0, good:'mushrooms', icon:'mushroom', field:true, research:'fungiculture' },
+  pear: { label:'Груша', seed:'Грушевый саженец', yield:7, regrowth:11000, value:0, good:'pears', icon:'pear', field:false },
+  marshBerry: { label:'Болотный куст', seed:'Черенок болотных ягод', yield:9, regrowth:19500, value:0, good:'marshBerries', icon:'marshBerry', field:true },
+};
+
 export const VARIETIES = {
   red: { label: 'Обычная яблоня', seed: 'Саженец', yield: 5, regrowth: 5500, value: 1 },
   gold: { label: 'Янтарная яблоня', seed: 'Янтарный саженец', yield: 4, regrowth: 8500, value: 2 },
   forest: { label: 'Лесная яблоня', seed: 'Лесной саженец', yield: 9, regrowth: 10500, value: 3 },
   wheat: { label: 'Пшеница', seed: 'Семена пшеницы', yield: 7, regrowth: 16000, value: 0 },
   berry: { label: 'Ягодный куст', seed: 'Ягодный саженец', yield: 8, regrowth: 18000, value: 0 },
+  ...EXPEDITION_CROPS,
 };
 
-export const isFieldCrop = variety => variety === 'berry' || variety === 'wheat';
+export const isFieldCrop = variety => variety === 'berry' || variety === 'wheat' || EXPEDITION_CROPS[variety]?.field === true;
 
 export const SHOP = {
   secondPlot: { label: 'Восточный сад', desc: 'Открывает второй участок.', icon: 'map', base: 220, growth: 1, max: 1, unlock: EAST_ORCHARD },
@@ -57,8 +67,8 @@ export const STAT_INFO = {
   handling: { label: 'Сноровка', icon: 'handling', desc: 'Скорость погрузки, обслуживания покупателей и ремонта генераторов.' },
   foraging: { label: 'Поиск', icon: 'foraging', desc: 'Поиск цветов, диких ягод и редких саженцев. Помогает исследователям.' },
 };
-export const WORK_ROLES = { auto: 'Сбор и доставка', collect: 'Собирать яблоки', haul: 'Возить корзины', scout: 'Искать цветы', restock: 'Снабжать лавку', vendor: 'Продавать', forage: 'Искать дикие ягоды', water: 'Поливать посевы', maker: 'Готовить продукты', buyer: 'Покупать банки', miner: 'Добывать уголь', porter: 'Возить грузы со станции', driver: 'Водить трактор', researcher:'Исследовать', operator:'Обслуживать генератор' };
-export const WORK_ROLE_ICONS = { auto: 'work', collect: 'apple', haul: 'basket', scout: 'flower', restock: 'fastBasket', vendor: 'coin', forage: 'berry', water: 'water', maker: 'table', buyer: 'jar', miner: 'fuel', porter: 'crate', driver: 'fastBasket', researcher:'table', operator:'fuel' };
+export const WORK_ROLES = { auto: 'Сбор и доставка', collect: 'Собирать яблоки', haul: 'Возить корзины', scout: 'Искать цветы', restock: 'Снабжать лавку', vendor: 'Продавать', forage: 'Искать дикие ягоды', water: 'Поливать посевы', maker: 'Готовить продукты', buyer: 'Покупать банки', miner: 'Добывать уголь', porter: 'Возить грузы со станции', courier:'Доставлять по хозяйству', driver: 'Водить трактор', researcher:'Исследовать', operator:'Обслуживать генератор' };
+export const WORK_ROLE_ICONS = { auto: 'work', collect: 'apple', haul: 'basket', scout: 'flower', restock: 'fastBasket', vendor: 'coin', forage: 'berry', water: 'water', maker: 'table', buyer: 'jar', miner: 'fuel', porter: 'crate', courier:'crate', driver: 'fastBasket', researcher:'table', operator:'fuel' };
 export const skilledWorkRate = (worker, stat, step) => 1 + Math.max(0, (worker?.stats?.[stat] ?? 5) - 5) * step;
 export const DEFAULT_STATS = Object.fromEntries(Object.keys(STAT_INFO).map(id => [id, 5]));
 
@@ -102,7 +112,14 @@ function seal(orchard) {
 }
 
 export function preserveCarriedFruit(orchard, jobs) {
-  for (const job of jobs) orchard.fill[job.variety] = (orchard.fill[job.variety] ?? 0) + job.load;
+  for (const job of jobs) {
+    let primary = job.load;
+    for (const [variety,count] of Object.entries(job.extraCargo ?? {})) {
+      orchard.fill[variety] = (orchard.fill[variety] ?? 0) + count;
+      primary -= count;
+    }
+    orchard.fill[job.variety] = (orchard.fill[job.variety] ?? 0) + primary;
+  }
   while (packBasket(orchard)) { /* Carry over full baskets from the old save. */ }
 }
 

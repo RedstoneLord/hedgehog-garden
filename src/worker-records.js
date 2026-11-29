@@ -1,0 +1,32 @@
+export const WORK_METRICS = {
+  picked:'Собрано плодов', delivered:'Доставлено товаров', served:'Обслужено заказов',
+  crafted:'Изготовлено товаров', mined:'Добыто угля', research:'Заработано ОИ', expedition:'Экспедиций', stamina:'Потрачено сил',
+};
+const bucketTime = 15_000;
+const hour = 3_600_000;
+
+export function recordWork(state, worker, metric, amount) {
+  if (!worker || !(amount > 0)) return;
+  const history = worker.records ??= { lifetime:{}, recent:[] };
+  history.lifetime[metric] = (history.lifetime[metric] ?? 0) + amount;
+  const now = Math.floor(state.time / bucketTime) * bucketTime;
+  let bucket = history.recent.at(-1);
+  if (bucket?.at !== now) {
+    bucket = { at:now, values:{} };
+    history.recent.push(bucket);
+    const expired = history.recent.findIndex(entry => entry.at + bucketTime > now - hour);
+    if (expired > 0) history.recent.splice(0,expired);
+  }
+  bucket.values[metric] = (bucket.values[metric] ?? 0) + amount;
+}
+
+export function workTotal(worker, metric, now, window) {
+  if (!window) return worker.records?.lifetime[metric] ?? 0;
+  const cutoff = now - window;
+  return (worker.records?.recent ?? []).reduce((sum,bucket) => {
+    const end = Math.min(now,bucket.at + bucketTime);
+    if (end <= cutoff) return sum;
+    const share = Math.min(1,(end - cutoff) / Math.max(1,end - bucket.at));
+    return sum + (bucket.values[metric] ?? 0) * share;
+  },0);
+}

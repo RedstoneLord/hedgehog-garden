@@ -101,3 +101,8 @@
   .research-header h2 { font-size: 20px; }
   .research-header p { order: 2; width: 100%; justify-content: flex-start; }
 }
+.lab-workbench { position:relative; overflow:hidden; margin-bottom:8px; }
+.lab-workbench > svg { width:100%; max-height:180px; }
+.lab-specimen { position:absolute; left:48%; top:40%; padding:5px; background:#5a5b66; border:1px solid #c3a06f; }
+.lab-assistant { display:flex; align-items:center; gap:7px; padding:5px 8px; color:#c4e5df; background:#30394b; }
+.lab-assistant svg { width:31px; }

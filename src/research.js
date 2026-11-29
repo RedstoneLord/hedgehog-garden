@@ -1,10 +1,12 @@
-import { movementPerks, perkEffect } from './perks.js';
+import { movementPerks, perkEffect, workerPerks } from './perks.js';
 import { researchUnlocked } from './commission.js';
 import { HOUSE, isFieldCrop, skilledWorkRate } from './orchard.js';
 import { adjustStock, canCraft, GOODS, industryStations, nearestHome, homeStock, stockCount } from './industry.js';
 import { distance, followRoute } from './routes.js';
 import { regionAt, riverDistance, terrainKind, WORLD } from './terrain.js';
 import { recordReceipt } from './resource-receipts.js';
+import { hasDiscovery } from './expeditions.js';
+import { recordWork } from './worker-records.js';
 
 export const RESEARCH_BRANCHES = {
   agricultural: 'Земледелие', electrical: 'Электричество', industry: 'Производство',
@@ -48,6 +50,18 @@ export const PROJECTS = {
   lamps: ['Светлая лавка', 'shared', 4, ['electricity','frontage'], 23, 1750, {berryCompote:140, mixedJam:80}, 'Освещённые украшения привлекают покупателей.'],
   festival: ['Праздничная поляна', 'shared', 4, ['landscape','games'], 26, 2200, {pie:110, berries:460}, 'Открывает украшения для оживлённой площади.'],
   controls: ['Управление сетью', 'shared', 5, ['bearings','labExpansion'], 40, 3200, {fuel:320, jam:220, coal:460}, 'Упрощает диагностику и снижает затраты на ремонт.'],
+  fungiculture: ['Лесная грибница','agricultural',2,['irrigation'],12,650,{mushrooms:12,wheat:36},'Открывает выращивание грибов и рецепт грибного пирога.'],
+  rootBeds: ['Глубокие грядки','agricultural',3,['irrigation'],18,950,{potatoes:26,carrots:26,beets:20},'Увеличивает урожай корнеплодов.'],
+  fieldKitchen: ['Полевая кухня','industry',2,['irrigation'],12,725,{potatoes:16,carrots:14,flour:28},'Открывает картофельные пайки и овощное рагу.'],
+  rootPreserves: ['Запасы на зиму','industry',3,['fieldKitchen'],19,1100,{beets:24,jars:12,potatoes:34},'Открывает рецепт маринованной свёклы.'],
+  orchardDrinks: ['Садовые напитки','industry',3,['fieldKitchen'],16,950,{pears:20,apples:150},'Открывает рецепт грушевого компота.'],
+  wetlandCrops: ['Болотные культуры','agricultural',4,['rootBeds'],23,1550,{marshBerries:26,mushrooms:16},'Открывает рецепт варенья из болотных ягод.'],
+  farmGlass: ['Фермерская теплица','agricultural',4,['rootBeds'],24,1750,{beets:30,flour:55,carrots:32},'По схеме из оранжереи открывает ускоряющую рост теплицу для фермы.'],
+  expandedBeds: ['Спальные ниши','workforce',3,['training'],18,1200,{potatoes:28,provisions:45},'В каждом доме появляются два дополнительных места.'],
+  rowHousing: ['Крепкие антресоли','workforce',4,['expandedBeds'],24,2200,{potatoRations:30,flour:95,carrots:40},'В дополнительных домах появляется ещё по два места.'],
+  routineTrips: ['Походное расписание','workforce',4,['training'],20,1350,{bread:55,carrotStew:15},'Позволяет повторять обследованные экспедиции по расписанию.'],
+  offlineShop: ['Запасная смена','industry',3,['factoryEfficiency'],22,1450,{potatoRations:20,coal:90},'Мастерские могут завершать до четырёх партий за первые пять минут вне игры.'],
+  offlineShop2: ['Дежурная смена','industry',4,['offlineShop'],32,2400,{carrotStew:30,mushroomPie:22,fuel:150},'Вне игры мастерские работают до двенадцати партий за первые пятнадцать минут.'],
 };
 export const RESEARCH_BUILDINGS = {
   lab: ['Лаборатория','table',650,null],
@@ -109,10 +123,12 @@ export function researchBuildSite(state, kind, point) {
 }
 export function researchBlocked(state, key) {
   const project = PROJECTS[key];
-  if (!researchUnlocked(state) || !project || hasResearch(state,key) || key === 'biofuel' && !state.industry.workshops.length) return true;
-  return !project[3].every(id => hasResearch(state,id)) || (state.research?.rp ?? 0) < project[4]
+  if (!researchUnlocked(state) || !project || hasResearch(state,key) || key === 'biofuel' && !state.industry.workshops.length
+    || key === 'farmGlass' && !hasDiscovery(state,'greenhouse')) return true;
+  return !project[3].every(id => hasResearch(state,id)) || (state.research?.rp ?? 0) < researchPointCost(state,key)
     || state.trade.coins < project[5] || Object.entries(project[6]).some(([item, qty]) => stockCount(state,item) < qty);
 }
+export const researchPointCost = (state,key) => Math.max(0,PROJECTS[key][4] - (state.research?.assistantCredit?.[key] ?? 0));
 export function initializeResearch(state) {
   state.research ??= { rp: 0, preview: 0, projects: [], sites: [], challenge: null, training: {}, pairings: {}, wardrobe: {} };
   return state.research;
@@ -149,11 +165,13 @@ function makeChallenge(state, type, difficulty) {
 export const researchActions = {
   buyResearch(state, { key }) {
     if (researchBlocked(state,key)) return false;
-    const [, , , , rp, coins, goods] = PROJECTS[key];
+    const [, , , , , coins, goods] = PROJECTS[key];
+    const rp = researchPointCost(state,key);
     state.research.rp -= rp;
     state.trade.coins -= coins;
     for (const [item, qty] of Object.entries(goods)) adjustStock(state,item,-qty);
     state.research.projects.push(key);
+    if (state.research.assistantCredit) delete state.research.assistantCredit[key];
     return true;
   },
   startChallenge(state, { type, difficulty, stationId }) {
@@ -306,7 +324,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
   const busy = new Set(state.jobs.flatMap(job => job.workers));
   const atSite = new Map();
   for (const worker of state.workers) {
-    if (busy.has(worker.id) || worker.stayAt || worker.pairing || ((worker.pendingAssignment || worker.retirePending) && !worker.powerCargo) || worker.sleepUntil !== null || !['researcher','operator'].includes(worker.workRole)) continue;
+    if (busy.has(worker.id) || worker.stayAt || worker.pairing || ((worker.expeditionId || worker.pendingAssignment || worker.retirePending) && !worker.powerCargo) || worker.sleepUntil !== null || !['researcher','operator'].includes(worker.workRole)) continue;
     const site = researchSite(state,worker.siteId);
     if (!site || atSite.has(site.id)) continue;
     if (site.kind === 'generator') {
@@ -340,13 +358,25 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     if (worker.researchRoute) followRoute(worker,worker.researchRoute,(115 + (worker.stats.speed - 5) * 6) * movementPerks(state,worker),seconds,state.industry.roads);
   }
   for (const site of [...sites,...state.industry.workshops.filter(site => site.electric)]) { site.power = 0; if (output[site.kind]) site.output = 0; }
-  for (const net of powerNetworks(state)) {
+  const networks = powerNetworks(state);
+  const powerHedgehogs = state.workers.filter(worker => workerPerks(worker).includes('steadyCurrent'));
+  const personalSupply = new Map();
+  for (const worker of powerHedgehogs) {
+    if (worker.workRole !== 'operator' || worker.expeditionId || worker.sleepUntil !== null || worker.stayAt || worker.train || worker.pairing) continue;
+    let nearest, gap = GRID_COVERAGE;
+    for (const net of networks) for (const node of net.nodes) {
+      const length = distance(worker,node);
+      if (length < gap) { gap = length; nearest = net; }
+    }
+    if (nearest) personalSupply.set(nearest,(personalSupply.get(nearest) ?? 0) + 8);
+  }
+  for (const net of networks) {
     const want = site => site.kind === 'lab' ? (atSite.has(site.id) ? 5 : 0)
       : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? 3 : consumerTypes[site.kind] ?? workshopDemand(state,site);
     net.demand = net.consumers.reduce((sum,site) => sum + want(site),0);
     const generators = net.nodes.filter(site => site.kind === 'generator' && !site.broken);
     const banks = net.nodes.filter(site => chargeCapacity(site));
-    const renewable = net.nodes.reduce((sum,site) => sum + (site.kind === 'wheel' ? output.wheel : site.kind === 'turbine' ? output.turbine : 0),0);
+    const renewable = net.nodes.reduce((sum,site) => sum + (site.kind === 'wheel' ? output.wheel : site.kind === 'turbine' ? output.turbine : 0),personalSupply.get(net) ?? 0);
     const thermal = generators.map(site => [site, Math.min(12, 12 * fuelSeconds(site) / seconds)]);
     for (const site of net.nodes) if (['wheel','turbine'].includes(site.kind)) site.output = output[site.kind];
     net.supply = renewable + thermal.reduce((sum,[,cap]) => sum + cap,0);
@@ -360,7 +390,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
       site.output = spent;
       if (spent) useFuel(site,seconds * spent / 12);
       const operator = atSite.get(site.id);
-      if (spent) {
+      if (spent && !powerHedgehogs.some(worker => distance(worker,site) <= 50)) {
         site.wear = (site.wear ?? 0) + seconds * spent / 12 * (operator ? .32 * perkEffect(operator,'wear',1) : 1);
         if (site.wear >= (hasResearch(state,'bearings') ? 450 : 270)) site.broken = true;
         if (operator && Math.floor(site.wear / 40) > Math.floor((site.wear - seconds * spent / 12 * .32) / 40)) earned?.(operator,'operator');
@@ -391,11 +421,32 @@ export function advanceResearch(state, seconds, plan, water, earned) {
         site.repair = 0; earned?.(operator,'operator');
       }
     } else if (site.kind === 'lab' && operator && site.power) {
+      site.assistantProject = null;
+      if (workerPerks(operator).includes('brightSpark')) {
+        if (!operator.assistantProject || hasResearch(state,operator.assistantProject)) {
+          const options = Object.keys(PROJECTS).filter(key => !hasResearch(state,key) && PROJECTS[key][3].every(prior => hasResearch(state,prior))
+            && (key !== 'farmGlass' || hasDiscovery(state,'greenhouse')));
+          operator.assistantProject = options.length ? options[pick(state,options.length)] : null;
+          operator.assistantWork = 0;
+        }
+        const key = operator.assistantProject;
+        site.assistantProject = key;
+        if (key && researchPointCost(state,key) > 0) {
+          operator.assistantWork = (operator.assistantWork ?? 0) + seconds * site.power;
+          const credit = Math.min(researchPointCost(state,key),Math.floor(operator.assistantWork / 15));
+          if (credit > 0) {
+            operator.assistantWork -= credit * 15;
+            const progress = state.research.assistantCredit ??= {};
+            progress[key] = (progress[key] ?? 0) + credit;
+          }
+        }
+      }
       site.work = (site.work ?? 0) + seconds * site.power * (hasResearch(state,'labExpansion') ? 1.6 : 1) * perkEffect(operator,'research',1) * skilledWorkRate(operator,'foraging',.018) * (state.upgrades.includes('fieldNotes') ? 1.05 : 1);
       const reward = Math.floor(site.work / 12);
       if (reward) {
         site.work -= reward * 12;
         state.research.rp += reward;
+        recordWork(state,operator,'research',reward);
         recordReceipt(state, site.id, 'flask', reward);
         earned?.(operator,'researcher');
       }
