@@ -160,8 +160,8 @@ test('hiring growth tapers after the twenty-fifth hedgehog and workshop prices m
   assert.ok(Math.abs(price(31) / price(30) - 1.12) < .0001);
   const state = newGame(42);
   assert.equal(buildingPrice(state,'workshop'),1500);
-  state.industry.workshops = Array(4).fill(null);
-  assert.ok(Math.abs(buildingPrice(state,'workshop') - 12_500) < 100);
+  state.industry.workshops = Array(9).fill(null);
+  assert.equal(buildingPrice(state,'workshop'),20_000);
 });
 
 function withFinds(...sites) {

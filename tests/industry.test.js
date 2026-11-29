@@ -6,6 +6,7 @@ import { canServe, marketSite, orderLines } from '../src/trade.js';
 import { findRoute } from '../src/routes.js';
 import { soilRate } from '../src/siting.js';
 import { HOUSE } from '../src/orchard.js';
+import { SCIENTIST_TARGET } from '../src/commission.js';
 
 const workshop = { x: 1160, y: 1250 };
 const house = { x: 1370, y: 1110 };
@@ -22,6 +23,47 @@ function ready() {
 }
 
 const build = (state, kind, point) => act(state, 'buildIndustry', { kind, point });
+
+test('a scientist pickup reserves only its share and an idle factory gets the next load', () => {
+  let state = build(act(ready(),'unlockProduction'),'workshop',workshop);
+  state = act(state,'placeMarket',{point:roadStall});
+  const shop = state.industry.workshops[0];
+  const stall = state.trade.stalls[0];
+  assert.ok(stall);
+  Object.assign(shop,{level:3,inputs:{fuel:20}});
+  state.scientist = { stage:'accepted', bank:{}, intake:{}, intakeUntil:0 };
+  state.industry.tractors.push({id:'tractor:702',kind:'tractor',...HOUSE,tank:0,trip:{source:'house',
+    to:SCIENTIST_TARGET,item:'apples',amount:90,from:HOUSE,toPoint:stall,route:{...HOUSE,points:[HOUSE],index:0}}});
+  const worker = state.workers[0];
+  Object.assign(worker,{siteId:'freight-network',workRole:'courier',...HOUSE});
+  const before = state.apples;
+  advanceIndustry(state,.1,()=>{});
+  assert.equal(worker.freight.to,shop.id);
+  assert.equal(worker.freight.item,'apples');
+  assert.equal(worker.freight.loaded,true);
+  assert.equal(state.apples,before-worker.freight.amount);
+  assert.equal(state.scientist.bank.apples,undefined);
+});
+
+test('a workshop porter packs the missing ingredients and fuel together and returns all items on reassignment', () => {
+  let state = act(build(act(ready(),'unlockProduction'),'workshop',workshop),'recruit');
+  const shop = state.industry.workshops[0];
+  Object.assign(shop,{level:3,recipe:'mixedJam',output:{jam:4}});
+  const worker = state.workers[0];
+  Object.assign(worker,{...HOUSE,siteId:shop.id,workRole:'porter'});
+  worker.stats.strength = 10;
+  const original = {apples:state.apples, berries:75, jars:30, fuel:10};
+  for (const [item,qty] of Object.entries(original)) if (item !== 'apples') adjustStock(state,item,qty);
+  state = advance(state,100);
+  const cargo = state.workers[0].industryCargo;
+  assert.equal(cargo.siteId,shop.id);
+  assert.equal(new Set([cargo.item,...cargo.more.map(item => item.item)]).size,4);
+  assert.equal(state.industry.workshops[0].output.jam,4);
+  state = importGame(JSON.stringify(state));
+  assert.ok(state);
+  state = act(state,'assignWorkplace',{id:worker.id,place:state.orchards[0].id});
+  for (const [item,qty] of Object.entries(original)) assert.equal(stockCount(state,item),qty);
+});
 
 test('old jar-buying assignments and presets become transport jobs at the same workshop', () => {
   const state = build(act(ready(),'unlockProduction'),'workshop',workshop);

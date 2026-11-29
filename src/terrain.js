@@ -24,10 +24,15 @@ const riversideRoad = [
   [4050, 2860], [4120, 3120], [4230, 3410], [4380, 3660], [4530, 3960], [4690, 4310], [4780, 4610], [5140, 4900], [5310, 5260],
 ];
 export const TRADE_ROADS = [mainRoad, sideRoad, northRoad, ridgeRoad, riversideRoad];
-export const TRADE_GATES = [
-  { x: -1195, y: 1942 }, { x: 5995, y: 1608 }, { x: 702, y: 3905 }, { x: 2189, y: -1267 }, { x: 5995, y: 424 },
-  { x: 4503, y: 3905 },
-];
+export const TRADE_ENTRANCES = [[0,false],[0,true],[1,false],[2,true],[3,true],[4,true]];
+export const TRADE_GATES = TRADE_ENTRANCES.map(([road,end]) => {
+  const path = TRADE_ROADS[road];
+  const [x,y] = path.at(end ? -1 : 0);
+  const [insideX,insideY] = path.at(end ? -2 : 1);
+  const clip = (value,inside,min,max) => value < min ? (min-value)/(inside-value) : value > max ? (max-value)/(inside-value) : 0;
+  const entry = Math.max(clip(x,insideX,WORLD.x+3,WORLD.x+WORLD.width-3),clip(y,insideY,WORLD.y+3,WORLD.y+WORLD.height-3));
+  return {x:x+(insideX-x)*entry,y:y+(insideY-y)*entry};
+});
 export const FOREST_CLEARING = { x: 2220, y: 2980, width: 774, height: 520 };
 const southwestForestDistance = (x, y) => Math.hypot((x - 2420) / 1220, (y - 3180) / 800);
 export function regionAt(x, y) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, advance, importGame, newGame, rerollPrice, workerWorkplace } from '../src/game.js';
 import { adjustStock, stockCount } from '../src/industry.js';
-import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, scientistReady, scientistStall } from '../src/commission.js';
+import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, SCIENTIST_TARGET, scientistDeliveryStatus, scientistReady, scientistStall } from '../src/commission.js';
 import { advanceResearch, PROJECTS, powerNetworks, researchBuildSite } from '../src/research.js';
 import { RETIRE_WINDOW } from '../src/development.js';
 import { uniqueWork, workerPerks } from '../src/perks.js';
@@ -27,6 +27,25 @@ function withResearch() {
   return act(state,'completeScientist');
 }
 const roundtrip = state => importGame(JSON.stringify(state));
+
+test('scientist intake has a fixed deadline at a busy stall and reports actual delivery stages', () => {
+  const state = established();
+  const stall = scientistStall(state);
+  state.scientist = {stage:'accepted',bank:{},intake:{},intakeUntil:0};
+  stall.customers = [{phase:'queue'}];
+  depositScientist(state,'apples',20,stall);
+  state.time += 1000;
+  depositScientist(state,'apples',30,stall);
+  const shipment = {amount:8,item:'apples',to:SCIENTIST_TARGET};
+  state.industry.tractors.push({trip:{...shipment,loaded:true},fuelWaitAt:state.time});
+  state.workers[0].freight = {...shipment,loaded:false};
+  assert.deepEqual(scientistDeliveryStatus(state,'apples'),{receiving:50,traveling:0,pickup:8,fuel:8});
+  state.time += 500;
+  advanceScientist(state);
+  assert.equal(state.scientist.bank.apples,50);
+  assert.equal(stall.customers.length,1);
+  assert.equal(scientistDeliveryStatus(state,'apples').receiving,0);
+});
 
 test('the oldest stall hosts a remote commission and only final payment unlocks research', () => {
   let state = established();

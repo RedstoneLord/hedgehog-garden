@@ -104,17 +104,19 @@ function habitat(state, worker) {
 
 function WorkAssignment({ state, worker, places, dispatch, onAssign }) {
   const place = places.find(item => item.id === workerWorkplace(worker));
+  const away = Boolean(worker.expeditionId);
   return <section className="profile-assignment" aria-label="Место и работа">
+    {away && <p className="profile-expedition-lock"><Glyph name="lock"/> Ёжик в экспедиции. Работу можно изменить после его возвращения.</p>}
     <div className="profile-area">
-      <GameSelect label={<><Glyph name={place?.icon ?? 'pin'}/> Место работы</>} value={place?.id}
+      <GameSelect label={<><Glyph name={place?.icon ?? 'pin'}/> Место работы</>} value={place?.id} disabled={away}
         onChange={place => dispatch('assignWorkplace', { id: worker.id, place })}
         options={places.map(item => ({ value: item.id, label: item.label,
           disabled: ['tractor','lab','generator'].includes(item.kind) && state.workers.some(other => other.id !== worker.id && other.siteId === item.id) }))}/>
       {state.orchards.length > 1 && <Tooltip label="Выбрать сад на карте"><button type="button" className="pixel-button mini square"
-        aria-label="Выбрать сад на карте" onClick={onAssign}><Glyph name="map"/></button></Tooltip>}
+        aria-label="Выбрать сад на карте" disabled={away} onClick={onAssign}><Glyph name="map"/></button></Tooltip>}
     </div>
     <GameSelect label={<><Glyph name={WORK_ROLE_ICONS[worker.workRole]}/> Работа</>} value={worker.workRole}
-      onChange={role => dispatch('assignRole', { id: worker.id, role })} disabled={!place}
+      onChange={role => dispatch('assignRole', { id: worker.id, role })} disabled={!place || away}
       options={(place?.roles ?? []).map(role => ({ value: role, label: workRoleLabel(place.id, role, place) }))}/>
   </section>;
 }
@@ -139,6 +141,7 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
           aria-label="Показать ёжика на карте"><Glyph name="center"/></button></Tooltip>
       </figcaption>
     </figure>
+    <WorkAssignment state={state} worker={worker} places={places} dispatch={dispatch} onAssign={onAssign}/>
     <div className="profile-stamina"><span><Glyph name="endurance"/> Запас сил</span><span>{Math.ceil(stats.stamina)}/{stats.maxStamina}</span>
       <div className="stamina-track" role="progressbar" aria-label="Запас сил" aria-valuemin={0}
         aria-valuemax={stats.maxStamina} aria-valuenow={Math.ceil(stats.stamina)}>
@@ -166,7 +169,6 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
     </section>)}
     {worker.stayAt && !worker.train && <button className="pixel-button mini" type="button" onClick={() => dispatch('resumeWork',{id:worker.id})}>Вернуться к работе</button>}
     <JobAdvice places={places} worker={worker}/>
-    <WorkAssignment state={state} worker={worker} places={places} dispatch={dispatch} onAssign={onAssign}/>
     {researchUnlocked(state) && <section className="profile-assignment">
       {worker.retirePending ? <p>Заканчивает рейс перед отдыхом.</p> : confirm ? <>
         <p>Ёжик освободит место после текущей работы. Вернуть его можно в течение 15 минут, если в доме есть место.</p>

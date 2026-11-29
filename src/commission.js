@@ -1,4 +1,4 @@
-import { adjustStock, GOODS, incomingGoods, nearestHome, stockCount } from './industry.js';
+import { adjustStock, freightShipments, GOODS, nearestHome, stockCount } from './industry.js';
 import { recordReceipt } from './resource-receipts.js';
 
 export const SCIENTIST_GOODS = {
@@ -14,8 +14,19 @@ export function scientistStall(state) {
 }
 export const researchUnlocked = state => state.scientist?.stage === 'complete';
 export const scientistRemaining = (state, key) => Math.max(0, (SCIENTIST_GOODS[key] ?? 0) - (state.scientist?.bank[key] ?? 0));
-export const scientistInTransit = (state, key) => (state.scientist?.intake[key] ?? 0) + incomingGoods(state, SCIENTIST_TARGET, key)
-  + state.jobs.reduce((sum, job) => sum + (job.scientist && job.key === key ? job.cargo?.amount ?? 0 : 0), 0);
+export function scientistDeliveryStatus(state, key) {
+  const status = { receiving:state.scientist?.intake[key] ?? 0, traveling:0, pickup:0, fuel:0 };
+  for (const { trip, loaded, fuelWait } of freightShipments(state)) {
+    if (trip.item !== key) continue;
+    const next = trip.nextDrop;
+    const amount = (trip.to === SCIENTIST_TARGET ? trip.amount - (next?.amount ?? 0) : 0)
+      + (next?.to === SCIENTIST_TARGET ? next.amount : 0);
+    status[fuelWait ? 'fuel' : loaded ? 'traveling' : 'pickup'] += amount;
+  }
+  for (const job of state.jobs) if (job.scientist && job.key === key) status.traveling += job.cargo?.amount ?? 0;
+  return status;
+}
+export const scientistInTransit = (state,key) => Object.values(scientistDeliveryStatus(state,key)).reduce((sum,amount) => sum+amount,0);
 export const scientistDemand = (state, key) => state.scientist?.stage === 'accepted'
   ? Math.max(0, scientistRemaining(state, key) - scientistInTransit(state, key)) : 0;
 export const scientistReady = state => state.scientist?.stage === 'accepted' && Object.keys(SCIENTIST_GOODS).every(key => !scientistRemaining(state, key));
@@ -28,20 +39,22 @@ export function advanceScientist(state, clearCounterId) {
     state.guide = { key: 'scientist', serial: state.nextId++, text: 'У самой старой лавки необычный гость. Кажется, учёный приехал с большим заказом!' };
   }
   const commission = state.scientist;
-  if (commission?.stage !== 'accepted' || (clearCounterId !== stall.id && stall.customers.some(customer => customer.phase === 'queue'))) return;
+  if (commission?.stage !== 'accepted' || (clearCounterId !== stall.id && state.time < commission.intakeUntil
+    && stall.customers.some(customer => customer.phase === 'queue'))) return;
   for (const [key, amount] of Object.entries(commission.intake)) {
     commission.bank[key] = (commission.bank[key] ?? 0) + amount;
     recordReceipt(state, `stall:${stall.id}`, GOODS[key].icon, amount);
     delete commission.intake[key];
   }
+  commission.intakeUntil = 0;
 }
 export function depositScientist(state, key, amount, point) {
   const commission = state.scientist;
   const stall = scientistStall(state);
   const accepted = commission?.stage === 'accepted' && stall ? Math.min(amount, Math.max(0, scientistRemaining(state, key) - (commission.intake[key] ?? 0))) : 0;
   if (accepted) {
+    if (!Object.keys(commission.intake).length) commission.intakeUntil = state.time + 1500;
     commission.intake[key] = (commission.intake[key] ?? 0) + accepted;
-    commission.intakeUntil = state.time + 1500;
     advanceScientist(state);
   }
   if (amount > accepted) adjustStock(state, key, amount - accepted, nearestHome(state, point));

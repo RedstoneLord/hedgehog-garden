@@ -49,6 +49,8 @@ svg { display: block; }
 .map-item::before { content: ''; position: absolute; z-index: -1; bottom: 4%; width: 69%; height: 20%; background: #293d3261; border-radius: 50%; }
 .map-item:hover { filter: drop-shadow(0 0 2px #f0d594); }
 .map-item:focus-visible { outline-offset: 3px; }
+.forest-sight { width:89px; }
+.forest-sight > svg { width:100%; display:block; }
 .tree-item, .tree-preview { width: 96px; }
 .map-viewport.clearing .tree-item:hover { filter: drop-shadow(0 0 3px #ed8e61); cursor: crosshair; }
 .soil-item, .bed-item, .storage-item, .compost-item, .loading-table-item, .crate-rack-item { pointer-events: none; }
@@ -365,6 +367,12 @@ svg { display: block; }
 .profile-perk h3 { font-size: 16px; color: #fadc9d; margin-bottom: 3px; }
 .profile-perk p { font-size: 12px; color: #edd3af; }
 .profile-assignment { display: grid; gap: 8px; border-top: 1px solid #946b57; padding-top: 7px; }
+.profile-expedition-lock { display:flex; align-items:center; gap:7px; border:1px solid #a28167; background:#473346; color:#ffdda0; padding:7px; font-size:12px; }
+.tree-mystery { display:grid; place-items:center; min-height:calc(100dvh - 65px); padding:18px;
+  background:radial-gradient(ellipse at center,#583e48 0%,#241c2b 66%); }
+.tree-mystery-card { display:grid; justify-items:center; gap:13px; width:min(350px,100%); padding:20px; text-align:center; }
+.tree-mystery-card > .hedge-sprite { width:107px; filter:drop-shadow(0 0 12px #e8ab68ae); }
+.tree-mystery-card p { line-height:1.6; }
 .profile-area { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; align-items: end; }
 .profile-assignment .orchard-select select { min-height: 33px; }
 .profile-assignment .orchard-select > span { display: flex; align-items: center; gap: 4px; }

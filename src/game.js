@@ -15,7 +15,7 @@ import {
 
 import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
 
-import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, rememberProduction, returnWorkerFreight, stockCount, validIndustry } from './industry.js';
+import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, rememberProduction, returnPorterCargo, returnWorkerFreight, stockCount, validIndustry, validPorterCargo } from './industry.js';
 import { soilRate } from './siting.js';
 import { RECEIPT_DURATION, recordReceipt, restoreReceipts } from './resource-receipts.js';
 import { advanceExpeditions, expeditionActions, migrateExpeditions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
@@ -687,10 +687,7 @@ const actions = {
       delete worker.stayAt;
       return true;
     }
-    if (worker.industryCargo) {
-      adjustStock(state, worker.industryCargo.item, worker.industryCargo.amount, nearestHome(state, worker));
-      delete worker.industryCargo;
-    }
+    returnPorterCargo(state,worker);
     if (worker.freight) returnWorkerFreight(state,worker);
     if (worker.fuelCan) adjustStock(state, 'fuel', worker.fuelCan, nearestHome(state, worker));
     delete worker.fuelCan;
@@ -720,10 +717,7 @@ const actions = {
     if (!worker || worker.expeditionId || worker.train || worker.pairing || worker.retirePending || worker.workRole === role) return false;
     const place = workerWorkplace(worker);
     if (!workplaces(state).find(item => item.id === place)?.roles.includes(role)) return false;
-    if (worker.industryCargo) {
-      adjustStock(state, worker.industryCargo.item, worker.industryCargo.amount, nearestHome(state, worker));
-      delete worker.industryCargo;
-    }
+    returnPorterCargo(state,worker);
     if (worker.fuelCan) adjustStock(state, 'fuel', worker.fuelCan, nearestHome(state, worker));
     delete worker.fuelCan;
     delete worker.refueling;
@@ -1451,8 +1445,7 @@ function readGame(raw, legacy) {
       for (const crew of state.crews ?? []) for (const member of crew.members) {
         if (member.role === 'buyer') member.role = 'porter';
       }
-      if (state.workers.some(worker => worker.industryCargo && (!Object.hasOwn(GOODS, worker.industryCargo.item)
-        || !Number.isSafeInteger(worker.industryCargo.amount) || worker.industryCargo.amount <= 0))) return null;
+      if (state.workers.some(worker => !validPorterCargo(worker.industryCargo))) return null;
       const offer = state.recruitOffer;
       if (offer && (typeof offer.id !== 'string' || !hedgehogName(offer.name)
         || !Object.keys(DEFAULT_STATS).every(key => Number.isFinite(offer.stats?.[key])))) return null;

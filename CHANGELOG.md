@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1.1 — Rich Experience
+
+- Scientist deliveries finish intake even when the counter is busy. The commission separates cargo awaiting pickup, moving, awaiting fuel, and being received.
+- Freight reserves only the stock a shipment booked. Empty production lines get first call on missing inputs, and workshop porters can pack several ingredients from the same store.
+- Visitors enter and leave at the actual road ends. The tenth workshop costs 20,000 coins.
+- Added six forest sights, more wild berry patches, and three coal deposits.
+- Expedition workers show an assignment lock in their profile. Tutorial messages wait for other screens to close, the upgrade tree shows the hedgehog silhouette before it unlocks, and the mobile estate map uses its full frame.
+
+See the [0.8.1.1 release notes](versions/0.8.1.1/RELEASE.md).
+
 ## 0.8.1 — Rich Experience
 
 - Rebuilt all eight expedition landmarks and gave each a full-screen illustrated scene. Permanent expeditions unlock as the estate produces their supplies. Temporary expeditions open during their map events.

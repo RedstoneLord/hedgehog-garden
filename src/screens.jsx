@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Glyph, HedgeSprite } from './art.jsx';
-import { GUIDE, nextLevelXp, UPGRADES, upgradeStatus, visibleUpgrades } from './game.js';
+import { BALANCE, GUIDE, nextLevelXp, potatoAvailable, UPGRADES, upgradeStatus, visibleUpgrades } from './game.js';
 import { Tooltip } from './tooltip.jsx';
 import { confine, zoomRange } from './camera.js';
 import { PanoramaControls, usePanorama } from './panorama.jsx';
@@ -138,10 +138,19 @@ export function UpgradeTree({ state, dispatch, onClose }) {
       </div></Tooltip>
       <ScreenClose label="Закрыть дерево улучшений" onClose={onClose}/>
     </header>
-    <div className="upgrade-layout">
+    {!state.unlocked ? <div className="tree-mystery">
+      <section className="pixel-window tree-mystery-card">
+        <HedgeSprite hedge={GUIDE} hidden/>
+        <h3>???</h3>
+        <p>За деревьями кто-то ждёт. Собери {BALANCE.mystery} яблок, чтобы познакомиться и открыть дерево улучшений.</p>
+        <button className="pixel-button" type="button" disabled={!potatoAvailable(state)} onClick={() => { dispatch('unlock'); onClose(); }}>
+          <Glyph name="apple"/> Познакомиться · {BALANCE.mystery}
+        </button>
+      </section>
+    </div> : <div className="upgrade-layout">
       <TreePanorama state={state} visible={visible} selected={selected} select={select}/>
       <UpgradeDetails state={state} selected={selected} dispatch={dispatch}/>
-    </div>
+    </div>}
   </Screen>;
 }
 

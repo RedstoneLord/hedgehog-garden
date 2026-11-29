@@ -1,6 +1,6 @@
 import { estateMapAreas, estateMapSites, visibleEstateLinks } from './estate-map.js';
 import landscape from './pixel-landscape.png?inline';
-import { SCIENTIST_GOODS, scientistStall, scientistInTransit } from './commission.js';
+import { SCIENTIST_GOODS, scientistDeliveryStatus, scientistStall } from './commission.js';
 import { hasResearch, powerNetworks, researchSites, stationLabel } from './research.js';
 import { hasDiscovery } from './expeditions.js';
 import { riverDistance } from './terrain.js';
@@ -10,7 +10,7 @@ import { ResourceReceipts } from './resource-receipts.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Glyph } from './art.jsx';
 import { IndustryArt } from './industry-art.jsx';
-import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, extraHouseCapacity, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStationName, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, roadUpgradePrice, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice, warehouseUpgradeAvailable, WAREHOUSE_UPGRADES } from './industry.js';
+import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, extraHouseCapacity, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStationName, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, roadUpgradePrice, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice, warehouseUpgradeAvailable, WAREHOUSE_UPGRADES, workshopInputs } from './industry.js';
 import { orchardName } from './orchard.js';
 import { plotBounds } from './game.js';
 import { soilRate } from './siting.js';
@@ -72,7 +72,7 @@ function Workshop({ site, state, send }) {
       disabled={!!site.batch || state.trade.coins < 680 || riverDistance(site) > 190} onClick={() => send('convertRiverMill')}>
       Переделать в речную мельницу · 680 монет
     </button>}
-    <div className="industry-ingredients">{Object.entries(recipe.needs).map(([item, qty]) => (
+    <div className="industry-ingredients">{Object.entries(workshopInputs(site)).map(([item, qty]) => (
       <Tooltip key={item} label={GOODS[item].label} detail={`На станции ${site.inputs[item] ?? 0} · на складах ${stockCount(state, item)}`}>
         <span tabIndex={0} className={(site.inputs[item] ?? 0) < qty ? 'shortage' : ''}><Good item={item} qty={qty}/> · на месте {site.inputs[item] ?? 0}</span>
       </Tooltip>))}
@@ -210,6 +210,7 @@ function Warehouse({ state, onFocus, dispatch }) {
   const categories = Object.entries(categoryGoods).filter(([, [,items]]) => items.some(item => discovered.includes(item)));
   const current = categories.some(([key]) => key === filter) ? filter : 'all';
   const keys = categoryGoods[current][1].filter(item => discovered.includes(item));
+  const travelingSamples = state.scientist && Object.keys(SCIENTIST_GOODS).reduce((sum,key) => sum+scientistDeliveryStatus(state,key).traveling,0);
   const allSites = [...homesFor(state).map(home => ({ home, id:homeId(home), site:home, label:storageLabel(home) })),
     ...industryStations(state).filter(site => !isStockSite(site)).map(site => ({ site,id:site.id,label:`${BUILDINGS[site.kind].label} ${site.number}` })),
     ...researchSites(state).filter(site => site.kind === 'generator').map(site => ({site,id:site.id,label:stationLabel(site)}))];
@@ -242,7 +243,7 @@ function Warehouse({ state, onFocus, dispatch }) {
     })}</div>
     {state.scientist && <section className="pixel-window industry-panel warehouse-panel">
       <h3>Счёт заказа учёного</h3>
-      <p>Зачислено {number.format(quantity(state.scientist.bank))} / {number.format(quantity(SCIENTIST_GOODS))} · В пути {number.format(Object.keys(SCIENTIST_GOODS).reduce((sum,key) => sum + scientistInTransit(state,key),0))}</p>
+      <p>Зачислено {number.format(quantity(state.scientist.bank))} / {number.format(quantity(SCIENTIST_GOODS))} · В пути {number.format(travelingSamples)}</p>
       {state.scientist.stage !== 'complete' && (scientistStall(state) ? <button type="button" className="pixel-button" onClick={() => onFocus(scientistStall(state))}>Показать лавку</button> : <p>Поставь лавку, чтобы продолжить получение образцов.</p>)}
       {state.scientist.stage === 'accepted' && <details><summary>Образцы по видам</summary>{Object.entries(SCIENTIST_GOODS).filter(([key]) => discovered.includes(key)).map(([key,amount]) => <p key={key}>{GOODS[key].label} · {number.format(state.scientist.bank[key] ?? 0)} / {number.format(amount)}</p>)}</details>}
     </section>}

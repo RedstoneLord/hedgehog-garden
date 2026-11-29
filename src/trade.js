@@ -7,7 +7,7 @@ import { decorationBonus, hasResearch } from './research.js';
 import { CUSTOMERS } from './customers.js';
 import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, makeOrchard, orchardById, orchardName, VARIETIES } from './orchard.js';
 import { distance, followRoute, routeTo } from './routes.js';
-import { regionAt, riverDistance, terrainKind, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
+import { regionAt, riverDistance, terrainKind, TRADE_ENTRANCES, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
 import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome, PRODUCED_GOODS, rememberProduction, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
@@ -58,10 +58,11 @@ export const stallDemand = (state, point, id) => {
   return road && road.gap <= 180 && road.gap >= 46 ? demandScore(state, point, road.road, id) : 0;
 };
 const wildSites = [[4760,470],[4950,550],[5220,470],[5480,315],[5730,625],[5280,1530],[5850,1050]];
+const additionalWildSites = [[1530,2980],[1840,3170],[2030,3470],[3960,3120],[5050,4390],[6360,945],[6620,1150]];
 const patchSize = { width: 480, height: 336 };
 
 export function newTrade() {
-  return { permit: false, stallCredits: 0, stalls: [], firstStallAt: null, coins: 0, berries: 0, berrySeeds: 0, berryKnown: false,
+  return { permit: false, stallCredits: 0, stalls: [], entranceVersion:1, firstStallAt: null, coins: 0, berries: 0, berrySeeds: 0, berryKnown: false,
     berryFarm: null, wild: [], canWater: 0, marketUpgrades: 0, globalUpgrades: {}, sales: 0, visitorsSeen: [], uniqueSeen: [], orchardPerks: {}, lastLine: {} };
 }
 export const stallById = (state, id) => state.trade.stalls.find(stall => stall.id === id);
@@ -158,15 +159,12 @@ function roadRoute(gate, gateNode, lane, a, b) {
   return [lane];
 }
 
-const gateNodes = [0,0,1,2,3,4].map((path, index) => paths[path].reduce((closest, point) =>
-  distance(point, TRADE_GATES[index]) < distance(closest, TRADE_GATES[index]) ? point : closest));
+const gateNodes = TRADE_ENTRANCES.map(([road,end]) => paths[road].at(end ? -1 : 0));
 const branchGates = [[2, 0], [3, 0], [4, 1], [5, 1]];
 function customerRoute(stall, gateIndex) {
   const { a,b } = nearestRoad(stall.lane);
   const gate = TRADE_GATES[gateIndex];
-  const nodes = roadRoute(gate, gateNodes[gateIndex], stall.lane, a, b);
-  // The path graph starts beyond the map edge. The visitor starts at its first visible point.
-  return { points: nodes, index: 0 };
+  return { points:roadRoute(gate,gateNodes[gateIndex],stall.lane,a,b), index:0 };
 }
 
 function note(state, text, symbol = 'coin') {
@@ -210,7 +208,7 @@ function nextOffer(state, random) {
 function revealBerries(state) {
   if (state.trade.berryKnown) return;
   state.trade.berryKnown = true;
-  state.trade.wild = wildSites.map(([x,y],i) => ({ id: state.nextId++, x, y, fruit: 12 + i % 3 * 3, readyAt: 0 }));
+  seedWildSites(state,[...wildSites,...additionalWildSites]);
   explain(state, 'wildBerries', 'Покупатель просит ягоды! Дикие кусты растут в дальнем лесу. Собери ягоды сам или назначь ёжика на лесной сбор. После двух улучшений лавки можно купить ферму.');
 }
 
@@ -246,7 +244,7 @@ function leave(stall, customer) {
   const home = TRADE_GATES[customer.gate];
   const route = customerRoute(stall, customer.gate);
   customer.phase = 'leave';
-  customer.route = { points: [...route.points.slice(0,-1).reverse(), home], index: 0 };
+  customer.route = { points: [stall.lane,...route.points.slice(0,-1).reverse(), home], index: 0 };
 }
 
 export function advanceCustomers(state, seconds, random) {
@@ -402,6 +400,13 @@ export function migrateTradeSites(state, plots) {
 
 export function migrateMarketProgress(state) {
   const { trade } = state;
+  if (!trade.expandedWildBerries && trade.berryKnown) seedWildSites(state,additionalWildSites);
+  if (trade.entranceVersion !== 1) {
+    for (const stall of trade.stalls) for (const customer of stall.customers) {
+      if (customer.phase === 'walk' && customer.route?.index === 0 && customer.route.points.length > 1) customer.route.index = 1;
+    }
+    trade.entranceVersion = 1;
+  }
   trade.globalUpgrades ??= {};
   for (const stall of trade.stalls) {
     if (stall.recentSales === undefined) continue;
@@ -423,6 +428,19 @@ export function migrateMarketProgress(state) {
     stall.spawnAt = Math.max(stall.spawnAt, state.time + firstVisitorDelay);
     if (!trade.berryKnown) stall.customers = stall.customers.filter(customer => !customer.order.berries);
   }
+}
+
+function seedWildSites(state, sites) {
+  for (const [x,y] of sites) {
+    const point = {x,y};
+    if (state.trade.wild.some(patch => distance(patch,point) < 24)
+      || state.orchards.some(orchard => orchard.plot && inPlot(orchard.plot,point,20))
+      || state.trade.berryFarm && inPlot(state.trade.berryFarm,point,20)
+      || industryStations(state).some(site => distance(site,point) < 90)
+      || state.trade.stalls.some(stall => distance(stall,point) < 90)) continue;
+    state.trade.wild.push({id:state.nextId++,x,y,fruit:12+state.trade.wild.length%3*3,readyAt:0});
+  }
+  state.trade.expandedWildBerries = true;
 }
 
 let banks;

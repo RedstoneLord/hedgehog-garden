@@ -19,7 +19,7 @@ export const WAREHOUSE_UPGRADES = {
 };
 const CELLAR_GOODS = ['potatoes','beets','carrots'];
 export const BUILDINGS = {
-  workshop: { label: 'Мастерская', icon: 'table', price: 1500, growth: 1.7 },
+  workshop: { label: 'Мастерская', icon: 'table', price: 1500, growth: Math.pow(20000/1500,1/9) },
   mine: { label: 'Угольная шахта', icon: 'coal', price: 2900, growth: 1.65 },
   tractor: { label: 'Красный трактор', icon: 'fastBasket', price: 3600, growth: 1.7 },
   house: { label: 'Дом для ёжиков', icon: 'bed', price: 1800, growth: 1.45 },
@@ -27,6 +27,7 @@ export const BUILDINGS = {
 };
 export const COAL_SITES = [
   { x: 1710, y: -812 }, { x: 2700, y: -1000 }, { x: 3990, y: -968 }, { x: 4890, y: -770 },
+  { x: 1610, y: -2160 }, { x: 2020, y: -1810 }, { x: 4410, y: 3820 },
 ];
 export const GOODS = {
   apples: { label: 'Яблоки', icon: 'apple' }, berries: { label: 'Ягоды', icon: 'berry' },
@@ -469,16 +470,47 @@ export const industryActions = {
 };
 
 const freightLoads = freight => freight ? [freight,...(freight.more ?? [])] : [];
+export function* freightShipments(state) {
+  for (const { trip, fuelWaitAt } of state.industry.tractors) if (trip) yield {trip,loaded:!!trip.loaded,fuelWait:fuelWaitAt !== undefined};
+  for (const { freight } of state.workers) for (const trip of freightLoads(freight)) yield {trip,loaded:!!freight.loaded};
+}
+
+function pickupReservations(state) {
+  const amounts = new Map();
+  for (const {trip,loaded} of freightShipments(state)) {
+    if (loaded) continue;
+    const key = `${trip.source}/${trip.item}`;
+    amounts.set(key,(amounts.get(key) ?? 0)+trip.amount);
+  }
+  return amounts;
+}
+
+function sourceStock(state, site, item) {
+  if (!site) return 0;
+  return site.kind === 'workshop' ? site.output[item] ?? 0 : site.kind === 'mine' ? site[item] ?? 0 : homeStock(state,site,item);
+}
+const cargoItems = cargo => cargo ? [cargo,...(cargo.more ?? [])] : [];
+export function validPorterCargo(cargo) {
+  return !cargo || (cargo.more === undefined || Array.isArray(cargo.more) && cargo.more.length <= 5)
+    && cargoItems(cargo).every(part => part && Object.hasOwn(GOODS,part.item) && Number.isSafeInteger(part.amount) && part.amount > 0);
+}
+export function returnPorterCargo(state, worker) {
+  if (!worker.industryCargo) return;
+  const home = nearestHome(state,worker);
+  for (const {item,amount} of cargoItems(worker.industryCargo)) adjustStock(state,item,amount,home);
+  delete worker.industryCargo;
+}
 export const incomingGoods = (state, id, key) => (state.industry?.tractors ?? []).reduce((n, { trip }) =>
   n + (trip?.item === key ? (trip.to === id ? trip.amount - (trip.nextDrop?.amount ?? 0) : 0)
     + (trip.nextDrop?.to === id ? trip.nextDrop.amount : 0) : 0), 0) + (state.workers ?? []).reduce((n, { freight }) =>
   n + freightLoads(freight).reduce((total,trip) => total + (trip.to === id && trip.item === key ? trip.amount : 0),0), 0);
 function budget(state, store, key) {
   return (store.inputs[key] ?? 0) + incomingGoods(state, store.id, key)
-    + state.workers.reduce((sum, { industryCargo }) => sum + (industryCargo?.siteId === store.id && industryCargo.item === key ? industryCargo.amount : 0), 0);
+    + state.workers.reduce((sum,{industryCargo}) => sum + (industryCargo?.siteId === store.id
+      ? cargoItems(industryCargo).reduce((total,part) => total + (part.item === key ? part.amount : 0),0) : 0),0);
 }
 
-function workshopInputs(shop) {
+export function workshopInputs(shop) {
   const needs = { ...RECIPES[shop.recipe].needs };
   if (shop.level === 3 && !shop.electric && shop.recipe !== 'fuel') needs.fuel = 2;
   return needs;
@@ -486,6 +518,11 @@ function workshopInputs(shop) {
 
 function inputTarget(state, shop, needs, key) {
   return needs[key] * Math.max(2,Math.floor(stationCapacity(shop,state) / Object.values(needs).reduce((sum,value) => sum+value,0)));
+}
+
+function urgentWorkshopInputs(state, shop, needs) {
+  if (shop.batch || shop.automatic === false || outputRoom(state,shop) < baseBatchAmount(state,shop,shop.recipe)) return [];
+  return Object.keys(needs).filter(key => (shop.inputs[key] ?? 0) < (key === 'fuel' ? 1 : needs[key]));
 }
 
 const trailerLimit = (state, base, item, from, to, powered) => base
@@ -497,21 +534,17 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
   const platforms = homesFor(state);
   const sources = new Map([...platforms.map(home => [homeId(home),home]), ...state.industry.workshops.map(site => [site.id,site]),
     ...state.industry.mines.map(site => [site.id,site])]);
+  const booked = pickupReservations(state);
 
-  const offer = (from, to, amount, priority, item, source, destination) => {
-    const reserve = freightReserve(state,source);
-    if (amount > 0 && reserve && item !== 'basket') {
-      const site = sources.get(source);
-      const stock = site?.kind === 'workshop' ? site.output[item] ?? 0
-        : site?.kind === 'mine' ? site[item] ?? 0 : homeStock(state,site,item);
-      amount = Math.min(amount,stock-reserve);
-    }
-    if (amount > 0 && !state.industry.paused[source] && !state.industry.paused[destination]
-      && !state.industry.tractors.some(({ trip }) => trip?.source === source && trip.item === item && !trip.loaded)
-      && !state.workers.some(({ freight }) => freight && !freight.loaded && freightLoads(freight).some(trip => trip.source === source && trip.item === item))) {
+  const offer = (from, to, amount, priority, item, source, destination, urgent = false) => {
+    if (amount <= 0 || state.industry.paused[source] || state.industry.paused[destination]) return;
+    const reserved = booked.get(`${source}/${item}`) ?? 0;
+    amount = item === 'basket' ? amount - reserved : Math.min(amount,sourceStock(state,sources.get(source),item)
+      - Math.max(freightReserve(state,source),source === 'house' && item === 'apples' ? to.reserve ?? 0 : 0) - reserved);
+    if (amount > 0) {
       options.push({ from:{x:from.x,y:from.y}, toPoint:{x:to.x,y:to.y}, item, source, to:destination,
-        amount:Math.min(trailerLimit(state,cargoLimit,item,from,to,basketCount),amount),
-        priority: priority * (state.industry.priority[destination] ?? 1) });
+        amount:Math.min(item === 'basket' ? basketCount : trailerLimit(state,cargoLimit,item,from,to,basketCount),amount),
+        priority: priority * (state.industry.priority[destination] ?? 1), urgent });
     }
   };
   const meeting = state.scientist?.stage === 'accepted' && scientistStall(state);
@@ -532,7 +565,8 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
   }
   if (basketCount) for (const orchard of state.orchards) {
     if (orchard.ready.length && !state.jobs.some(job => job.orchardId === orchard.id && job.kind === 'delivery' && ['toBasket', 'load'].includes(job.phase))) {
-      offer(orchard.basket, nearestHome(state, orchard.basket), Math.min(basketCount, orchard.ready.length), 1, 'basket', orchard.id, homeId(nearestHome(state, orchard.basket)));
+      const home = nearestHome(state,orchard.basket);
+      offer(orchard.basket,home,orchard.ready.length,1,'basket',orchard.id,homeId(home));
     }
   }
   for (const mine of state.industry.mines) {
@@ -555,15 +589,18 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
         offer(shop, home, qty, 2, item, shop.id, homeId(home));
       }
     }
-    if (shop.automatic === false) continue;
+    if (shop.automatic === false || !(shop.level === 3 || shop.riverMill
+      || state.workers.some(worker => worker.siteId === shop.id && worker.workRole === 'maker'))) continue;
     const inputs = workshopInputs(shop);
+    const missing = urgentWorkshopInputs(state,shop,inputs);
     for (const item of Object.keys(inputs)) {
       const need = Math.max(0, inputTarget(state,shop,inputs,item) - budget(state, shop, item));
-      for (const home of platforms) offer(home, shop, Math.min(homeStock(state, home, item), need), 3, item, homeId(home), shop.id);
+      const urgent = missing.includes(item) && budget(state,shop,item) < (item === 'fuel' ? 1 : inputs[item]);
+      for (const home of platforms) offer(home, shop, need, 3, item, homeId(home), shop.id,urgent);
       for (const other of state.industry.workshops) {
-        if (other !== shop) offer(other, shop, Math.min(other.output[item] ?? 0, need), 4, item, other.id, shop.id);
+        if (other !== shop) offer(other, shop, need, 4, item, other.id, shop.id,urgent);
       }
-      if (item === 'coal') for (const mine of state.industry.mines) offer(mine, shop, Math.min(mine.coal, need), 4, item, mine.id, shop.id);
+      if (item === 'coal') for (const mine of state.industry.mines) offer(mine, shop, need, 4, item, mine.id, shop.id,urgent);
     }
   }
   for (const stall of state.trade.stalls) {
@@ -595,22 +632,26 @@ function chooseDelivery(state, tractor) {
   const estimate = trip => (distance(tractor, trip.from) + distance(trip.from, trip.toPoint)) / 1.85;
   let best = null;
   let score = 0;
-  for (const trip of options.sort((a, b) => efficiency(b, estimate(b)) - efficiency(a, estimate(a)))) {
-    if (efficiency(trip, estimate(trip)) <= score) break;
+  let urgent = false;
+  for (const trip of options.sort((a,b) => Number(b.urgent)-Number(a.urgent) || efficiency(b,estimate(b))-efficiency(a,estimate(a)))) {
+    if (urgent && !trip.urgent) break;
+    if (trip.urgent === urgent && efficiency(trip, estimate(trip)) <= score && best) break;
     const empty = findFreightRoute(tractor, trip.from, state.industry.roads);
     const full = empty && findFreightRoute(trip.from, trip.toPoint, state.industry.roads);
     if (!full) continue;
     const value = efficiency(trip, empty.cost + full.cost);
-    if (value <= score) continue;
+    if (trip.urgent === urgent && value <= score) continue;
     best = { item: trip.item, amount: trip.amount, source: trip.source, to: trip.to, from: { x: trip.from.x, y: trip.from.y }, toPoint: { x: trip.toPoint.x, y: trip.toPoint.y },
       route: routeTo(tractor, trip.from, empty), loadedRoute: routeTo(trip.from, trip.toPoint, full) };
     score = value;
+    urgent = trip.urgent;
   }
   if (best && best.item !== 'basket' && !best.to.startsWith('house')) {
     const source = industrySite(state, best.source);
-    const stock = source?.kind === 'workshop' ? source.output[best.item] ?? 0
-      : source?.kind === 'mine' ? source[best.item] : homeStock(state, source ?? HOUSE, best.item);
-    const space = Math.min(stock - freightReserve(state,best.source),
+    const stock = sourceStock(state,source ?? HOUSE,best.item) - (pickupReservations(state).get(`${best.source}/${best.item}`) ?? 0);
+    const stallReserve = best.source === 'house' && best.item === 'apples'
+      ? state.trade.stalls.find(stall => `stall:${stall.id}` === best.to)?.reserve ?? 0 : 0;
+    const space = Math.min(stock - Math.max(freightReserve(state,best.source),stallReserve),
       trailerLimit(state,cargoLimit,best.item,source,industrySite(state,best.to),true)) - best.amount;
     if (space <= 0) return best;
     for (const other of options) {
@@ -693,7 +734,7 @@ function workerAt(state, site, worker, seconds, plan = (actor, target) => routeT
   }
   const route = worker.industryRoute;
   if (!route || route.x !== site.x || route.y !== site.y) worker.industryRoute = plan(worker, site);
-  if (!worker.industryRoute) return false;
+  if (!worker.industryRoute) return null;
   worker.stamina = Math.max(0, worker.stamina - seconds * .3);
   const hauling = worker.freight?.loaded && workerPerks(worker).includes('longHauler');
   const cargo = worker.freight?.loaded || worker.industryCargo || worker.fuelCan || worker.powerCargo;
@@ -710,7 +751,7 @@ function moveGlobalCourier(state, worker, seconds, walk, deposit, queue) {
     (1 + (trip.loadedAt ? distance(worker,trip.toPoint) : distance(worker,trip.from) + distance(trip.from,trip.toPoint)) / 1500);
   if (!worker.freight && (worker.freightRetryAt ?? 0) <= state.time) {
     const limit = porterCapacity(state,worker);
-    const options = deliveryOffers(state,limit).sort((a,b) => value(b)-value(a));
+    const options = deliveryOffers(state,limit).sort((a,b) => Number(b.urgent)-Number(a.urgent) || value(b)-value(a));
     const reachable = (from,to) => canWalkStraight(from,to) || findRoute(from,to,state.industry.roads);
     const offer = options.find(trip => reachable(worker,trip.from) && reachable(trip.from,trip.toPoint));
     if (offer) {
@@ -731,8 +772,18 @@ function moveGlobalCourier(state, worker, seconds, walk, deposit, queue) {
   if (!trip) return;
   const currentStall = state.trade.stalls.find(stall => `stall:${stall.id}` === trip.to);
   if (currentStall) trip.toPoint = {x:currentStall.x,y:currentStall.y};
+  if (trip.to === SCIENTIST_TARGET) {
+    const stall = scientistStall(state);
+    if (!stall || state.scientist?.stage !== 'accepted') { returnWorkerFreight(state,worker); return; }
+    trip.toPoint = {x:stall.x,y:stall.y};
+  }
   const target = trip.loaded ? trip.toPoint : trip.from;
-  if (!walk(target,worker,seconds)) return;
+  const arrived = walk(target,worker,seconds);
+  if (arrived === null) {
+    returnWorkerFreight(state,worker);
+    worker.freightRetryAt = state.time+4500;
+  }
+  if (!arrived) return;
   if (!trip.loaded) {
     const loads = freightLoads(trip).filter(order => loadTractor(state,order)).map(({more,...order}) => ({ ...order,loadedAt:state.time }));
     loads.sort((a,b) => value(b)-value(a));
@@ -775,13 +826,16 @@ function refuelVehicle(state, tractor, driver, seconds, walk, topUp = false) {
     };
     const source = sources.filter(site => availableFuel(site) > 0 && (tank <= .000001 || availableFuel(site) >= 3))
       .sort((a,b) => distance(tractor,a) - distance(tractor,b))
-      .find(site => canWalkStraight(tractor,site) || findRoute(tractor,site,state.industry.roads));
+      .find(site => (canWalkStraight(tractor,site) || findRoute(tractor,site,state.industry.roads))
+        && (canWalkStraight(driver,site) || findRoute(driver,site,state.industry.roads)));
     if (!source) {
       delete driver.refueling;
       return tank > .000001 && walk(tractor,driver,seconds);
     }
     driver.refueling = true;
-    if (!walk(source,driver,seconds)) return false;
+    const pickup = walk(source,driver,seconds);
+    if (pickup === null) delete driver.refueling;
+    if (!pickup) return false;
     driver.fuelCan = Math.min(12 + perkEffect(driver,'refuel'),availableFuel(source));
     if (source.kind === 'workshop') source.output.fuel -= driver.fuelCan;
     else if (source.kind === 'mine') source.fuel -= driver.fuelCan;
@@ -800,9 +854,11 @@ function movePorter(state, site, worker, seconds, walk) {
   if (cargo) {
     if (cargo.siteId && cargo.siteId === site.id) {
       if (walk(site, worker, seconds)) {
-        site.inputs[cargo.item] = (site.inputs[cargo.item] ?? 0) + cargo.amount;
-        recordReceipt(state, site.id, GOODS[cargo.item].icon, cargo.amount);
-        recordWork(state,worker,'delivered',cargo.amount);
+        for (const {item,amount} of cargoItems(cargo)) {
+          site.inputs[item] = (site.inputs[item] ?? 0) + amount;
+          recordReceipt(state,site.id,GOODS[item].icon,amount);
+          recordWork(state,worker,'delivered',amount);
+        }
         delete worker.industryCargo;
         uniqueWork(state,worker,'restock');
       }
@@ -819,31 +875,54 @@ function movePorter(state, site, worker, seconds, walk) {
     return;
   }
   if (state.industry.paused[site.id]) return;
+  const booked = pickupReservations(state);
+  const available = (source,key) => sourceStock(state,source,key) - freightReserve(state,homeId(source))
+    - (booked.get(`${homeId(source)}/${key}`) ?? 0);
+  const needs = site.kind === 'workshop' && site.automatic !== false ? workshopInputs(site) : {};
+  const fetch = keys => {
+    for (const key of keys) {
+      const room = inputTarget(state,site,needs,key) - budget(state,site,key);
+      if (room <= 0) continue;
+      const home = homesFor(state).filter(home => !state.industry.paused[homeId(home)] && available(home,key) > 0
+        && (canWalkStraight(home,site) || findRoute(home,site,state.industry.roads))).sort((a,b) => distance(site,a)-distance(site,b))[0];
+      if (!home) continue;
+      const arrived = walk(home,worker,seconds);
+      if (arrived === null) continue;
+      if (arrived) {
+        let capacity = porterCapacity(state,worker);
+        const order = [key,...Object.keys(needs).filter(item => item !== key)];
+        const load = new Map();
+        const allocate = (item,target) => {
+          const packed = load.get(item) ?? 0;
+          const amount = Math.min(capacity,available(home,item)-packed,target-budget(state,site,item)-packed);
+          if (amount <= 0) return;
+          load.set(item,packed+amount);
+          capacity -= amount;
+        };
+        for (const item of order) allocate(item,needs[item]);
+        for (const item of order) allocate(item,inputTarget(state,site,needs,item));
+        for (const [item,amount] of load) adjustStock(state,item,-amount,home);
+        const [first,...more] = [...load].map(([item,amount]) => ({item,amount}));
+        if (first) worker.industryCargo = {...first,siteId:site.id,...(more.length ? {more} : {})};
+      }
+      return true;
+    }
+    return false;
+  };
+  if (Object.keys(needs).length && fetch(urgentWorkshopInputs(state,site,needs).filter(key =>
+    budget(state,site,key) < (key === 'fuel' ? 1 : needs[key])))) return;
   const stock = site.kind === 'mine' ? { coal: site.coal, fuel: site.fuel } : site.output;
-  const item = Object.keys(stock).find(key => stock[key] > freightReserve(state,site.id)
-    && !state.industry.tractors.some(({ trip }) => trip?.source === site.id && trip.item === key && !trip.loaded));
-  if (item && walk(site, worker, seconds)) {
-    const output = site.kind === 'mine' ? site : site.output;
-    const amount = Math.min(output[item]-freightReserve(state,site.id),porterCapacity(state,worker));
-    output[item] -= amount;
-    worker.industryCargo = { item, amount, homeId: homeId(nearestHome(state, site)) };
+  const item = Object.keys(stock).find(key => available(site,key) > 0);
+  if (item) {
+    if (walk(site,worker,seconds)) {
+      const output = site.kind === 'mine' ? site : site.output;
+      const amount = Math.min(available(site,item),porterCapacity(state,worker));
+      output[item] -= amount;
+      worker.industryCargo = { item,amount,homeId:homeId(nearestHome(state,site)) };
+    }
     return;
   }
-  if (site.kind !== 'workshop' || item || site.automatic === false) return;
-  const needs = workshopInputs(site);
-  for (const key of Object.keys(needs)) {
-    const need = inputTarget(state,site,needs,key) - budget(state, site, key);
-    if (need <= 0) continue;
-    const home = nearestHome(state, site, key);
-    if (!home) continue;
-    if (walk(home, worker, seconds)) {
-      const amount = Math.min(need,Math.max(0,homeStock(state,home,key)-freightReserve(state,homeId(home))),porterCapacity(state,worker));
-      if (!amount) continue;
-      adjustStock(state, key, -amount, home);
-      worker.industryCargo = { item: key, amount, siteId: site.id };
-    }
-    break;
-  }
+  fetch(Object.keys(needs));
 }
 
 export function advanceIndustry(state, seconds, deposit, plan) {
@@ -927,6 +1006,7 @@ export function advanceIndustry(state, seconds, deposit, plan) {
   for (const tractor of state.industry.tractors) {
     const driver = available('driver', tractor.id);
     if (!tractor.trip) {
+      delete tractor.fuelWaitAt;
       if (!driver || state.industry.paused[tractor.id] || tractor.retryAt > state.time) continue;
       if (!refuelVehicle(state,tractor,driver,seconds,walk,true)) continue;
       if (driver.retirePending || driver.pendingAssignment) continue;
@@ -961,10 +1041,13 @@ export function advanceIndustry(state, seconds, deposit, plan) {
     }
     const rider = state.workers.find(worker => worker.id === trip.driverId);
     const freeFuel = workerPerks(rider).includes('roadCaptain');
-    if (!freeFuel && !(tractor.tank > .000001) && (!rider || !refuelVehicle(state,tractor,rider,seconds,walk))) continue;
-    if (rider?.fuelCan || rider?.refueling) {
-      if (!refuelVehicle(state,tractor,rider,seconds,walk)) continue;
+    if (!freeFuel && (!(tractor.tank > .000001) || rider?.fuelCan || rider?.refueling)
+      && (!rider || !refuelVehicle(state,tractor,rider,seconds,walk))) {
+      tractor.fuelWaitAt ??= state.time;
+      if (!trip.loaded && state.time-tractor.fuelWaitAt >= 8000 && !rider?.fuelCan && !rider?.refueling) tractor.trip = null;
+      continue;
     }
+    delete tractor.fuelWaitAt;
     const driveSeconds = freeFuel ? seconds : Math.min(seconds,tractor.tank * secondsPerFuel);
     const arrived = followRoute(tractor, trip.route, (state.upgrades.includes('tractorGears') ? 385 : 310) * (rider ? perkEffect(rider,'drive',1) * skilledWorkRate(rider,'speed',.016) : 1), driveSeconds, state.industry.roads,
       freeFuel ? undefined : traveled => { tractor.tank = Math.max(0,tractor.tank - traveled / secondsPerFuel); });

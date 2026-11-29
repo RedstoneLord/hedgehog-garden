@@ -5,7 +5,7 @@ import { CustomerPortrait } from './trade-art.jsx';
 import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { Tooltip } from './tooltip.jsx';
-import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDemand, scientistInTransit, scientistReady } from './commission.js';
+import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliveryStatus, scientistDemand, scientistReady } from './commission.js';
 import { trainingCost } from './development.js';
 import { GOODS, stockCount, housingCapacity } from './industry.js';
 import { STAT_INFO } from './orchard.js';
@@ -29,16 +29,21 @@ export function ScientistPanel({ state, stall, dispatch }) {
       <h3>{offered || ready ? 'Учёный' : 'Заказ учёного'}</h3>
       <p>{offered ? 'Мне нужны образцы со всего хозяйства. Когда соберёшь их, возвращайся сюда. За 25 000 монет помогу открыть лаборатории.'
         : ready ? 'Все образцы на месте. Пора открывать исследования.'
-          : 'Снабженцы и тракторы привозят образцы в эту лавку. Их принимают, когда прилавок свободен.'}</p>
+          : 'Снабженцы и тракторы привозят образцы в эту лавку. У доставленных ящиков есть отдельное место для приёмки.'}</p>
     </div></header>
     <details open={!offered}><summary>Список образцов</summary>
-      <ul className="scientist-goods">{Object.entries(SCIENTIST_GOODS).map(([key, target]) => <li key={key}>
+      <ul className="scientist-goods">{Object.entries(SCIENTIST_GOODS).map(([key, target]) => {
+        const {receiving,traveling,pickup,fuel} = scientistDeliveryStatus(state,key);
+        return <li key={key}>
         <Glyph name={GOODS[key].icon}/><span>{GOODS[key].label}</span>
-        <span>{format(commission.bank[key] ?? 0)} / {format(target)}{scientistInTransit(state,key) > 0 && <small>+{format(scientistInTransit(state,key))} в пути</small>}</span>
+        <span>{format(commission.bank[key] ?? 0)} / {format(target)}
+          {[[traveling,'в пути'],[pickup,'ждёт погрузки'],[fuel,'ждёт топлива'],[receiving,'на приёмке']].map(([amount,label]) =>
+            amount > 0 && <small key={label}>+{format(amount)} {label}</small>)}
+        </span>
         <small className="scientist-stock">На складе {format(stockCount(state,key))}</small>
         {!offered && scientistDemand(state,key) > 0 && stockCount(state,key) > 0 && <button type="button" className="pixel-button mini" onClick={() => dispatch('supplyScientist',{key})}
           aria-label={`Сдать со склада: ${GOODS[key].label}`}>Сдать {Math.min(250,scientistDemand(state,key),stockCount(state,key))}</button>}
-      </li>)}</ul>
+      </li>;})}</ul>
     </details>
     {offered && <button className="pixel-button" type="button" onClick={() => dispatch('acceptScientist',{stallId:stall.id})}>Принять заказ</button>}
     {ready && <button className="pixel-button" type="button" disabled={state.trade.coins < SCIENTIST_PRICE}

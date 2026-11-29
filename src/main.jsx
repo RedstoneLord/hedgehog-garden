@@ -45,6 +45,7 @@ import { CropArt } from './item-art.jsx';
 import { encodeSave } from './save-format.js';
 import { GameSelect } from './game-select.jsx';
 import { WorkBoard } from './work-board.jsx';
+import { FOREST_SIGHTS, ForestSight } from './forest-sights.jsx';
 import './style.css';
 import './industry.css';
 import './tutorial.css';
@@ -478,6 +479,9 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         })}
         {plantTarget && <div className="tutorial-plant-target" style={xy(plantTarget)} aria-hidden="true"><Glyph name="seed"/></div>}
         {onScreen(PICNIC_SPOT) && <PicnicScene/>}
+        {FOREST_SIGHTS.filter(sight => onScreen(sight) && !activePlots.some(plot => sight.x > plot.x && sight.x < plot.x+plot.width
+          && sight.y > plot.y && sight.y < plot.y+plot.height)).map(sight => <ForestSight key={sight.id} sight={sight}
+            style={{...xy(sight),zIndex:Math.round(sight.y-WORLD.y)}}/>)}
         {state.exploration?.relic && onScreen(state.exploration.relic) && <div className="map-item landmark-item" style={xy(state.exploration.relic)}>
           <LandmarkArt kind="relic"/><span className="basket-label">Статуя ёжичьего божества · сон −20%</span>
         </div>}
@@ -580,7 +584,7 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
       <button type="button" className="pixel-button mini" data-tutorial-highlight={tutorialTarget === 'seed' || undefined} disabled={state.apples < price} aria-label={`Купить саженец за ${number.format(price)} яблок`} onClick={() => dispatch('buySeed')}>{icon('apple', number.format(price))}</button>
     </div>
     <button type="button" className="pixel-button shop-tool" data-tutorial-highlight={tutorialTarget === 'plant' || undefined} aria-keyshortcuts="P" aria-pressed={mode === 'plant'} disabled={!state.seeds} onClick={() => setMode(mode === 'plant' ? null : 'plant')}>
-      {icon('seed', mode === 'plant' ? 'Отменить посадку' : 'Посадить яблоню')}<kbd>P</kbd>
+      {icon('seed', mode === 'plant' ? 'Отменить посадку' : 'Посадить яблоню')}
     </button>
     {state.upgrades.includes('seedExchange') && <button type="button" className="pixel-button shop-tool" disabled={state.goldSeeds < 2}
       onClick={() => dispatch('exchangeSeeds')}>{icon('seedSatchel','Обменять 2 янтарных на 3 обычных')}</button>}
@@ -970,9 +974,9 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   }, []);
 
   useEffect(() => {
-    if (!active || reading || reveal) return;
+    if (!active || reading || reveal || otherDialog) return;
     if (state.guide) setReading(state.guide);
-    else if (!otherDialog && teaching && chapter && !acknowledged.includes(chapter.id)) {
+    else if (teaching && chapter && !acknowledged.includes(chapter.id)) {
       setReading({ ...chapter, hidden: !state.unlocked });
     }
   }, [active, reading, reveal, state.guide, otherDialog, teaching, chapter, acknowledged, state.unlocked]);
@@ -1327,7 +1331,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         if (patch) { setMarketId(null); setFocusPoint({ x: patch.x, y: patch.y }); }
       }}
       onMove={() => { setMovingStall(market.id); setMarketId(null); changeMode('market'); }}/>}
-    {active && reading && <Guide key={reading.id ?? reading.serial} message={reading} onClose={dismissReading}/>}
+    {active && reading && !otherDialog && <Guide key={reading.id ?? reading.serial} message={reading} onClose={dismissReading}/>}
   </main></TooltipProvider>;
 }
 
