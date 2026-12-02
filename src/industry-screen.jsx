@@ -1,3 +1,4 @@
+import { INDUSTRY_BALANCE } from './config.js';
 import { estateMapAreas, estateMapSites, visibleEstateLinks } from './estate-map.js';
 import landscape from './pixel-landscape.png?inline';
 import { SCIENTIST_GOODS, scientistDeliveryStatus, scientistStall } from './commission.js';
@@ -7,15 +8,16 @@ import { riverDistance } from './terrain.js';
 import { WORLD } from './terrain.js';
 import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Glyph } from './art.jsx';
 import { IndustryArt } from './industry-art.jsx';
-import { BUILDINGS, buildingPrice, canCraft, discoveredGoods, extraHouseCapacity, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStationName, industryStations, isStockSite, JAR_PRICE, PRODUCTION_PRICE, RECIPES, recipeUnlocked, ROAD_PRICE, roadUpgradePrice, stationCapacity, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice, warehouseUpgradeAvailable, WAREHOUSE_UPGRADES, workshopInputs } from './industry.js';
+import { baseBatchAmount, BUILDINGS, buildingPrice, canCraft, discoveredGoods, extraHouseCapacity, factoryReady, GOODS, homeId, homesFor, homeStock, housingCapacity, incomingGoods, industryStationName, industryStations, isStockSite, JAR_PRICE, mineOutput, PRODUCTION_PRICE, ROAD_PRICE, roadUpgradePrice, stationCapacity, stationUpgradeLimit, stationUpgradePrice, STATION_UPGRADES, stockCount, storageLabel, upgradeWorkshopPrice, warehouseUpgradeAvailable, WAREHOUSE_UPGRADES, workshopInputs } from './industry.js';
 import { orchardName } from './orchard.js';
 import { plotBounds } from './game.js';
 import { soilRate } from './siting.js';
 import { frontCustomer, orderLines } from './trade.js';
 import { Tooltip } from './tooltip.jsx';
+import { WorkshopRecipes } from './workshop-recipes.jsx';
 
 const number = new Intl.NumberFormat('ru-RU');
 const Money = ({ amount }) => <><Glyph name="coin"/> {number.format(amount)}</>;
@@ -26,7 +28,7 @@ function StationUpgrades({ site, state, send }) {
     {Object.entries(STATION_UPGRADES).map(([key, item]) => {
       if (key === 'efficiency' && site.level !== 3) return null;
       const level = site.improvements?.[key] ?? 0;
-      const max = site.level === 3 ? key === 'efficiency' ? 1 : 2 : 1;
+      const max = stationUpgradeLimit(site,key);
       const price = stationUpgradePrice(site, key);
       return <button className="pixel-button mini" key={key} type="button" disabled={level >= max || state.trade.coins < price}
         onClick={() => send('upgradeStation', { key })}>{item.label} {level}/{max}{level < max && <> · <Money amount={price}/></>}</button>;
@@ -59,38 +61,75 @@ function WarehouseUpgrades({ state, site, dispatch }) {
 }
 
 function Workshop({ site, state, send }) {
-  const recipe = RECIPES[site.recipe];
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const catalogId = useId();
+  const catalogButton = useRef(null);
   const output = Object.entries(site.output).filter(([, qty]) => qty > 0);
-  const progress = site.batch ? Math.max(0, (site.batch.until - state.time) / 1000) : 0;
+  const progress = site.batch ? Math.max(0, Math.ceil((site.batch.until - state.time) / 1000)) : 0;
+  const recipe = GOODS[site.recipe];
+  function closeCatalog() {
+    setCatalogOpen(false);
+    catalogButton.current?.focus();
+  }
+  function chooseRecipe(key) {
+    if (key !== site.recipe) send('chooseRecipe',{ key });
+    closeCatalog();
+  }
   return <>
-    {site.automatic === false && <p className="shortage">Автоматическая смена на паузе. Ручное приготовление доступно.</p>}
-    {site.riverMill ? <p>Мельница использует течение реки и мелет пшеницу автоматически.</p>
-      : <div className="industry-recipe"><GameSelect label="Рецепт" value={site.recipe} onChange={key => send('chooseRecipe', { key })}
-        options={Object.entries(RECIPES).filter(([key, item]) => key === site.recipe || site.level >= item.level && recipeUnlocked(state,key))
-          .map(([key]) => ({ value: key, label: GOODS[key].label }))}/></div>}
+    <section className="workshop-production" aria-label="Производство">
+      <div className="workshop-recipe-heading">
+        <div><Glyph name={recipe.icon}/><div><small>Выбранный рецепт</small><h3>{recipe.label}</h3></div></div>
+        {!site.riverMill && <button ref={catalogButton} type="button" className="pixel-button" aria-expanded={catalogOpen}
+          aria-controls={catalogId} onClick={() => setCatalogOpen(!catalogOpen)}>
+          <Glyph name="table"/> Книга рецептов
+        </button>}
+      </div>
+      {site.riverMill && <p>Мельница использует течение реки и мелет пшеницу автоматически.</p>}
+      {site.batch && <p className="workshop-batch"><Glyph name={GOODS[site.batch.key].icon}/>
+        <span>Готовится: {GOODS[site.batch.key].label}{site.batch.amount && ` ×${site.batch.amount}`} · {progress} с</span>
+      </p>}
+      <div className="workshop-stocks">
+        <div>
+          <h4>Ингредиенты · на станции / нужно</h4>
+          <ul>{Object.entries(workshopInputs(site)).map(([item, qty]) => {
+            const local = site.inputs[item] ?? 0;
+            return <li key={item} className={local < qty ? 'shortage' : ''}>
+              <span><Glyph name={GOODS[item].icon}/> {GOODS[item].label}</span>
+              <strong>{local} / {qty}</strong>
+              <small>В хранилищах {number.format(stockCount(state,item))}</small>
+            </li>;
+          })}</ul>
+        </div>
+        <div>
+          <h4>Готовая продукция · {quantity(site.output)} / {stationCapacity(site,state)}</h4>
+          {output.length ? <ul>{output.map(([item, qty]) => <li key={item}>
+            <span><Glyph name={GOODS[item].icon}/> {GOODS[item].label}</span><strong>×{qty}</strong>
+          </li>)}</ul> : <p>Выходной склад пуст.</p>}
+          {output.length > 0 && <button className="pixel-button mini" type="button" onClick={() => send('takeIndustryStock')}>
+            <Glyph name="crate"/> Отнести до {INDUSTRY_BALANCE.station.manualTransfer} ед. в хранилище
+          </button>}
+        </div>
+      </div>
+      {site.automatic !== false && site.level === 3 && !site.electric && site.recipe !== 'fuel' && !site.inputs.fuel && <p className="shortage">Фабрика ждёт топливо на станции.</p>}
+      <div className="industry-buttons">
+        <button className="pixel-button mini" type="button" disabled={!canCraft(state, site, site.recipe, true)} onClick={() => send('craft', { key: site.recipe })}>
+          <Glyph name="hand"/> Приготовить вручную ×{baseBatchAmount(state,site,site.recipe)}
+        </button>
+        <button className="pixel-button mini" type="button" aria-pressed={site.automatic !== false} onClick={() => send('toggleWorkshop')}>
+          {site.automatic === false ? 'Запустить смену' : 'Остановить смену'}
+        </button>
+      </div>
+    </section>
+    {!site.riverMill && <WorkshopRecipes id={catalogId} open={catalogOpen} site={site} state={state} onChoose={chooseRecipe} onClose={closeCatalog}/>}
     {!site.riverMill && site.level === 1 && hasDiscovery(state,'mill') && <button type="button" className="pixel-button mini"
-      disabled={!!site.batch || state.trade.coins < 680 || riverDistance(site) > 190} onClick={() => send('convertRiverMill')}>
-      Переделать в речную мельницу · 680 монет
+      disabled={!!site.batch || state.trade.coins < INDUSTRY_BALANCE.crafting.millPrice || riverDistance(site) > INDUSTRY_BALANCE.crafting.millRange} onClick={() => send('convertRiverMill')}>
+      Переделать в речную мельницу · {INDUSTRY_BALANCE.crafting.millPrice} монет
     </button>}
-    <div className="industry-ingredients">{Object.entries(workshopInputs(site)).map(([item, qty]) => (
-      <Tooltip key={item} label={GOODS[item].label} detail={`На станции ${site.inputs[item] ?? 0} · на складах ${stockCount(state, item)}`}>
-        <span tabIndex={0} className={(site.inputs[item] ?? 0) < qty ? 'shortage' : ''}><Good item={item} qty={qty}/> · на месте {site.inputs[item] ?? 0}</span>
-      </Tooltip>))}
-      <span aria-hidden="true">→</span><Good item={site.recipe} qty={recipe.amount + Number(state.upgrades.includes('largerBatches'))}/>
-    </div>
-    {site.batch && <p><Glyph name={GOODS[site.batch.key].icon}/> {GOODS[site.batch.key].label} · {Math.ceil(progress)} с</p>}
-    {site.automatic !== false && site.level === 3 && !site.electric && site.recipe !== 'fuel' && !site.inputs.fuel && <p className="shortage">Фабрика ждёт топливо на станции.</p>}
-    {output.length > 0 && <div className="industry-ingredients">{output.map(([item, qty]) => <Good key={item} item={item} qty={qty}/>)}</div>}
-    <div className="industry-buttons">
-      <button className="pixel-button mini" type="button" disabled={!canCraft(state, site, site.recipe, true)} onClick={() => send('craft', { key: site.recipe })}><Glyph name="hand"/> Приготовить вручную с доставкой ингредиентов</button>
-      <button className="pixel-button mini" type="button" aria-pressed={site.automatic !== false} onClick={() => send('toggleWorkshop')}>
-        {site.automatic === false ? 'Запустить смену' : 'Остановить смену'}
-      </button>
-      {output.length > 0 && <button className="pixel-button mini" type="button" onClick={() => send('takeIndustryStock')}><Glyph name="crate"/> Отнести до 24 ед. в ближайшее хранилище</button>}
-      {!site.riverMill && site.level < 3 && <button className="pixel-button mini" type="button" disabled={state.trade.coins < upgradeWorkshopPrice(site) || site.level === 2 && !factoryReady(site)} onClick={() => send('upgradeWorkshop')}>
+    {!site.riverMill && site.level < 3 && <div className="industry-buttons">
+      <button className="pixel-button mini" type="button" disabled={state.trade.coins < upgradeWorkshopPrice(site) || site.level === 2 && !factoryReady(site)} onClick={() => send('upgradeWorkshop')}>
         {site.level === 1 ? 'Улучшить мастерскую' : 'Построить фабрику'} · <Money amount={upgradeWorkshopPrice(site)}/>
-      </button>}
-    </div>
+      </button>
+    </div>}
     {site.level === 2 && !factoryReady(site) && <p>Для фабрики купи скорость, партию и склад мастерской.</p>}
     {site.level === 3 && <p>Ловкий ёжик ускоряет партию, а подходящие перки могут увеличить выпуск. Работа для него — «Настраивать фабрику».</p>}
     {site.level === 3 && hasResearch(state,'retrofit') && <div className="industry-buttons">
@@ -131,6 +170,7 @@ const categoryGoods = {
   all:['Все', Object.keys(GOODS)], crops:['Урожай', ['apples','berries','wheat','potatoes','beets','carrots','mushrooms','pears','marshBerries']],
   ingredients:['Ингредиенты', ['flour','jars','provisions']], outputs:['Продукты', Object.keys(GOODS).filter(key => GOODS[key].value)],
   fuel:['Топливо', ['coal','fuel','biofuel']],
+  materials:['Материалы', ['copper','clay','quartz','copperWire','bushings','tubes','terminals','waterFilter']],
 };
 const quantity = amounts => Object.values(amounts).reduce((sum,count) => sum + count,0);
 
@@ -218,14 +258,14 @@ function Warehouse({ state, onFocus, dispatch }) {
     <section className="pixel-window industry-panel warehouse-panel">
       <h3>Запасы хозяйства</h3><GameSelect label="Категория" value={current} options={categories.map(([value, [label]]) => ({value,label}))} onChange={setFilter}/>
       <div className="industry-stock">{keys.map(item => <Good key={item} item={item} qty={stockCount(state,item)}/>)}</div>
-      {state.industry.unlocked && <div className="industry-buttons">{[4,8,20].map(amount => <button key={amount} type="button" className="pixel-button"
+      {state.industry.unlocked && <div className="industry-buttons">{INDUSTRY_BALANCE.jarPurchaseSizes.map(amount => <button key={amount} type="button" className="pixel-button"
         disabled={state.trade.coins < JAR_PRICE * amount} onClick={() => dispatch('buyJars',{amount})}>Банки ×{amount} · <Money amount={amount * JAR_PRICE}/></button>)}
-        {discovered.includes('provisions') && <button type="button" className="pixel-button" disabled={!stockCount(state,'provisions') || !state.workers.some(worker => worker.sleepUntil === null && worker.stamina < 35)}
+        {discovered.includes('provisions') && <button type="button" className="pixel-button" disabled={!stockCount(state,'provisions') || !state.workers.some(worker => worker.sleepUntil === null && worker.stamina < INDUSTRY_BALANCE.provisions.tiredThreshold)}
           onClick={() => dispatch('useProvisions')}>Раздать дорожный паёк</button>}</div>}
     </section>
     <div className="industry-grid">{allSites.map(({home,id,site,label}) => {
       const onSite = item => home ? homeStock(state,home,item) : (site.output?.[item] ?? 0) + (site.inputs?.[item] ?? 0) + (site.stock?.[item] ?? 0)
-        + (site.kind === 'mine' && ['fuel','coal'].includes(item) ? site[item] ?? 0 : 0) + (site.kind === 'tractor' && item === 'fuel' ? Math.floor(site.tank ?? 0) : 0);
+        + (site.kind === 'mine' ? mineOutput(site)[item] ?? 0 : 0) + (site.kind === 'tractor' && item === 'fuel' ? Math.floor(site.tank ?? 0) : 0);
       const reserved = item => state.industry.tractors.reduce((sum,{trip}) => sum + (trip?.source === id && trip.item === item && !trip.loaded ? trip.amount : 0),0);
       return <section className="pixel-window industry-panel warehouse-panel" key={id}><h3 className="receipt-anchor">{label}
         <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === id)} className="panel-receipts"/>
@@ -287,27 +327,27 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           <ol>
             <li>{state.industry.workshops.length ? 'Мастерская построена' : 'Поставь мастерскую рядом с домом или дорогой'}.</li>
             <li>{state.industry.firstManualBatch ? 'Ручная партия запущена' : 'Выбери яблочные дольки и приготовь первую партию вручную'}.</li>
-            <li>Отнеси готовый товар в дом или доставь его трактором в лавку. В лавках появятся новые заказы.</li>
+            <li>Отнеси готовый товар в дом{state.industry.tractors.length > 0 && ' или доставь его трактором в лавку'}. В лавках появятся новые заказы.</li>
           </ol>
-          <p>Для первого топлива добудь уголь, забери его из шахты и выбери «Топливо» в мастерской.</p>
+          {state.industry.mines.length > 0 && <p>Для первого топлива добудь уголь, забери его из шахты и выбери «Топливо» в мастерской.</p>}
         </section>}
         {!state.industry.unlocked && <section className="pixel-window industry-panel">
-          <h3>Открыть производство</h3><p>Начни с мастерской. Из яблок можно приготовить дольки или компот и продать их в лавке. Из пшеницы делают муку для выпечки.</p>
+          <h3>Расширить хозяйство</h3><p>Потрать накопленные монеты, чтобы открыть новые возможности.</p>
           <button type="button" className="pixel-button" disabled={state.trade.coins < PRODUCTION_PRICE} onClick={() => dispatch('unlockProduction')}>Открыть · <Money amount={PRODUCTION_PRICE}/></button>
         </section>}
         <div className="industry-grid">
           {Object.entries(BUILDINGS).filter(([kind]) => state.industry.unlocked || kind === 'house').map(([kind, data]) => <section key={kind} className="pixel-window industry-panel">
             <div className="industry-art"><IndustryArt site={{kind}}/></div>
             <h3>{data.label}</h3>
-            <p>{{ workshop: 'Готовит продукты. Фабрика работает на топливе.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма грузов. Работники и тракторы могут забирать отсюда товары.' }[kind]}</p>
+            <p>{{ workshop: 'Готовит продукты из доставленных ингредиентов.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма и хранения грузов.' }[kind]}</p>
             <button type="button" className="pixel-button" disabled={state.trade.coins < buildingPrice(state, kind)} onClick={() => onBuild(kind)}>Поставить · <Money amount={buildingPrice(state, kind)}/></button>
           </section>)}
         </div>
         {state.industry.unlocked && <section className="pixel-window industry-panel">
           <h3>Дороги</h3><p>Соедини существующую дорогу с корзиной сада или входом в мастерскую. Выбери начало и конец участка. Укреплённая дорога ускоряет доставки.</p>
           <div className="industry-buttons">
-            <button type="button" className="pixel-button" onClick={() => onBuild('road')}>Проложить · <Money amount={ROAD_PRICE}/> / 480</button>
-            {hasDiscovery(state,'survey') && <p>Набор землемера показывает длину и цену отрезка. Укрепление стоит на 20% дешевле.</p>}
+            <button type="button" className="pixel-button" onClick={() => onBuild('road')}>Проложить · <Money amount={ROAD_PRICE}/> / {INDUSTRY_BALANCE.road.priceLength}</button>
+            {hasDiscovery(state,'survey') && <p>Набор землемера показывает длину и цену отрезка. Укрепление стоит на {Math.round((1 - INDUSTRY_BALANCE.road.surveyMultiplier) * 100)}% дешевле.</p>}
             <button type="button" className="pixel-button" onClick={() => onBuild('pave')}>Укрепить существующую</button>
           </div>
           {state.industry.roads.map((road, index) => <div className="industry-road-row" key={road.id}>
@@ -332,10 +372,12 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
             </div>
             {expanded === site.id && <div className="industry-details">
               {site.kind === 'workshop' && <Workshop site={site} state={state} send={send}/>}
-              {site.kind === 'mine' && <><p>Уголь · {site.coal}/{stationCapacity(site,state)}{site.fuel > 0 ? ` · старый запас топлива ${site.fuel}` : ''}{site.mineAt ? ' · идёт добыча' : ''}</p>
+              {site.kind === 'mine' && <><p>Уголь · {site.coal}/{stationCapacity(site,state)}{site.mineAt ? ' · идёт добыча' : ''}</p>
+                <div className="industry-stock">{Object.entries(mineOutput(site)).filter(([key]) => key !== 'coal')
+                  .map(([item,qty]) => <Good key={item} item={item} qty={qty}/>)}</div>
                 <div className="industry-buttons">
                   <button type="button" className="pixel-button mini" disabled={Boolean(site.mineAt) || site.coal >= stationCapacity(site,state)} onClick={() => send('mineCoal')}>Добыть уголь</button>
-                  <button type="button" className="pixel-button mini" disabled={!site.coal && !site.fuel} onClick={() => send('takeIndustryStock')}>Отнести до 24 ед. в ближайшее хранилище</button>
+                  <button type="button" className="pixel-button mini" disabled={!Object.keys(mineOutput(site)).length} onClick={() => send('takeIndustryStock')}>Отнести до {INDUSTRY_BALANCE.station.manualTransfer} ед. в ближайшее хранилище</button>
                 </div>
                 <StationUpgrades site={site} state={state} send={send}/></>}
               {site.kind === 'tractor' && <p>{site.trip ? `Рейс · ${GOODS[site.trip.item]?.label ?? 'корзины'} ×${site.trip.amount} · ${site.trip.loaded ? 'к получателю' : 'к месту погрузки'}` :

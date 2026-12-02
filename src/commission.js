@@ -1,12 +1,7 @@
+import { SCIENTIST_DELIVERY, SCIENTIST_GOODS, SCIENTIST_TRIGGER, SCIENTIST_PRICE } from './config.js';
 import { adjustStock, freightShipments, GOODS, nearestHome, stockCount } from './industry.js';
 import { recordReceipt } from './resource-receipts.js';
 
-export const SCIENTIST_GOODS = {
-  apples: 20000, berries: 10000, wheat: 10000, flour: 5000, coal: 1000, fuel: 500,
-  slices: 5000, compote: 2000, puree: 5000, bread: 2000, pie: 500, jam: 2000, mixedJam: 500, berryCompote: 2000,
-};
-export const SCIENTIST_TRIGGER = 10000;
-export const SCIENTIST_PRICE = 25000;
 export const SCIENTIST_TARGET = 'scientist-commission';
 
 export function scientistStall(state) {
@@ -53,7 +48,7 @@ export function depositScientist(state, key, amount, point) {
   const stall = scientistStall(state);
   const accepted = commission?.stage === 'accepted' && stall ? Math.min(amount, Math.max(0, scientistRemaining(state, key) - (commission.intake[key] ?? 0))) : 0;
   if (accepted) {
-    if (!Object.keys(commission.intake).length) commission.intakeUntil = state.time + 1500;
+    if (!Object.keys(commission.intake).length) commission.intakeUntil = state.time + SCIENTIST_DELIVERY.intakeMs;
     commission.intake[key] = (commission.intake[key] ?? 0) + accepted;
     advanceScientist(state);
   }
@@ -70,7 +65,7 @@ export const scientistActions = {
   supplyScientist(state, { key }) {
     const stall = scientistStall(state);
     if (!stall || !Object.hasOwn(SCIENTIST_GOODS, key)) return false;
-    const amount = Math.min(250, scientistDemand(state, key), stockCount(state, key));
+    const amount = Math.min(SCIENTIST_DELIVERY.manualCargoLimit, scientistDemand(state, key), stockCount(state, key));
     if (!amount) return false;
     adjustStock(state, key, -amount);
     depositScientist(state, key, amount, stall);
@@ -80,7 +75,7 @@ export const scientistActions = {
     if (!scientistStall(state) || !scientistReady(state) || state.trade.coins < SCIENTIST_PRICE) return false;
     state.trade.coins -= SCIENTIST_PRICE;
     state.scientist.stage = 'complete';
-    state.guide = { key: 'research', serial: state.nextId++, text: 'Учёный вернулся! Открыты исследования. В лаборатории можно заработать первые очки вручную и выбрать электричество или полив.' };
+    state.guide = { key: 'research', serial: state.nextId++, text: 'Учёный вернулся! Открыты исследования и новые рецепты в мастерских. Выбери первый проект и заработай для него очки в ручных задачах. Для некоторых проектов пригодятся находки из экспедиций. Нажми «Где найти?» рядом с материалом, чтобы посмотреть его источники.' };
     return true;
   },
 };
@@ -94,3 +89,5 @@ export function validScientist(scientist) {
   return Object.entries(SCIENTIST_GOODS).every(([key, amount]) => (scientist.bank[key] ?? 0) + (scientist.intake[key] ?? 0) <= amount
     && (scientist.stage !== 'complete' || scientist.bank[key] === amount));
 }
+
+export { SCIENTIST_GOODS, SCIENTIST_TRIGGER, SCIENTIST_PRICE };

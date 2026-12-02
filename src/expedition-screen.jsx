@@ -1,7 +1,8 @@
+import { EXPEDITION_BALANCE } from './config.js';
 import { useEffect, useRef, useState } from 'react';
 import { AppleTree, BasketArt, Glyph, HedgeSprite, HouseArt } from './art.jsx';
 import { DISCOVERY_USE, expeditionAvailable, expeditionRequirements, expeditionUnlocked, expeditionWalkProgress, hasDiscovery, LANDMARKS } from './expeditions.js';
-import { GOODS, stockCount } from './industry.js';
+import { discoveredGoods, GOODS, stockCount } from './industry.js';
 import { EXPEDITION_CROPS } from './orchard.js';
 import { researchUnlocked } from './commission.js';
 import { hasResearch } from './research.js';
@@ -59,7 +60,7 @@ export function SightingArt({ event, worker }) {
   </span>;
   if (event.id === 'shadow' && worker) return <span className="sighting-shadow"><HedgeSprite hedge={{...worker,left:event.left}} walking={event.walking}/></span>;
   if (event.id === 'snails') return <span className="numbered-snails event-journey" style={eventJourney(event,84)}>
-    {[0,1,2,3].map(index => <span key={index} className="numbered-snail" style={{'--index':index}}>
+    {Array.from({length:tournament.terms},(_,index) => index).map(index => <span key={index} className="numbered-snail" style={{'--index':index}}>
       <i>{(event.roll * (index+3) + index*17) % 100}</i>
       <svg viewBox="0 0 22 14" shapeRendering="crispEdges"><path fill="#455746" d="M1 10h2V6h2V3h3V1h8v2h3v5h2v5H1z"/>
         <path fill="#a1895f" d="M6 9V4h9v2h2v4H6z"/><path fill="#dab17d" d="M9 4h4v2h-3v2H8V6h1z"/></svg>
@@ -98,10 +99,12 @@ export function SightingArt({ event, worker }) {
   return null;
 }
 
+const { tournament } = EXPEDITION_BALANCE;
+
 export function SightingScreen({ event, dispatch, onClose }) {
   const dialog = useRef(null);
-  const start = 2 + (event?.roll ?? 0) % 7;
-  const delta = 2 + (event?.roll ?? 0) % 4;
+  const start = tournament.startBase + (event?.roll ?? 0) % tournament.startVariants;
+  const delta = tournament.stepBase + (event?.roll ?? 0) % tournament.stepVariants;
   useEffect(() => { const node = dialog.current; node.showModal(); return () => node.close(); },[]);
   return <dialog ref={dialog} className="expedition-dialog pixel-window" aria-label="Странствующий турнир"
     onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -109,10 +112,10 @@ export function SightingScreen({ event, dispatch, onClose }) {
       <button type="button" className="pixel-button mini" aria-label="Закрыть турнир" onClick={onClose}><Glyph name="close"/></button>
     </header>
     <div className="expedition-body">{event?.id !== 'tournament' ? <p>Участники уже свернули палатки.</p> : event.won
-      ? <p>Победа! Награда — 125 монет и 28 яблок.</p> : <>
+      ? <p>Победа! Награда — {tournament.coins} монет и {tournament.apples} яблок.</p> : <>
         <p>Продолжи последовательность.</p>
-        <p>{[0,1,2,3].map(index => start+index*delta).join(' · ')} · ?</p>
-        <div className="expedition-supplies">{(event.roll % 2 ? [4,5,6] : [2,3,4]).map(index => <button key={index} type="button" className="pixel-button"
+        <p>{Array.from({length:tournament.terms},(_,index) => index).map(index => start+index*delta).join(' · ')} · ?</p>
+        <div className="expedition-supplies">{(event.roll % 2 ? [0,1,2] : [-2,-1,0]).map(offset => tournament.terms + offset).map(index => <button key={index} type="button" className="pixel-button"
           onClick={() => dispatch('playTournament',{guess:start+index*delta})}>{start+index*delta}</button>)}</div>
         {event.failedGuess && <p>Судья качает головой. Попробуй ещё раз.</p>}
       </>}</div>
@@ -131,7 +134,7 @@ function Loot({ value, site, mystery }) {
   return <ul className="expedition-loot" aria-label="Находки">
     <li><Glyph name="coin"/> Монеты +{value.coins}</li>
     {Object.entries(value.supplies).map(([key,count]) => <li key={key}><Glyph name={GOODS[key].icon}/> {GOODS[key].label} +{count}</li>)}
-    {value.seed && <li><Glyph name="seed"/> {EXPEDITION_CROPS[value.seed].seed} +2</li>}
+    {value.seed && <li><Glyph name="seed"/> {EXPEDITION_CROPS[value.seed].seed} +{EXPEDITION_BALANCE.seedReward}</li>}
     {value.found && <li className="rare-find"><Glyph name="gold"/> {mystery ? 'Неизвестная находка' : site.find}</li>}
   </ul>;
 }
@@ -146,7 +149,7 @@ function ExpeditionLog({ entries = [], start }) {
 export function ExpeditionScreen({ state, id, dispatch, onClose }) {
   const dialog = useRef(null);
   const [party,setParty] = useState([]);
-  const [hours,setHours] = useState(1);
+  const [hours,setHours] = useState(EXPEDITION_BALANCE.routineHours[1] ?? EXPEDITION_BALANCE.routineHours[0]);
   const [reserve,setReserve] = useState(0);
   const site = LANDMARKS[id];
   const data = state.exploration;
@@ -156,7 +159,8 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
   const order = data?.orders[id];
   const open = expeditionUnlocked(state,site);
   const missing = site.event ? [] : expeditionRequirements(state,site);
-  const mystery = site.specimen && !researchUnlocked(state);
+  const mystery = site.specimen && !researchUnlocked(state) || ['ruin','mill','cache','pass','survey'].includes(id) && !state.industry.unlocked;
+  const known = new Set(discoveredGoods(state));
   const supplies = Object.entries(site.provisions);
   const workers = (trip?.ids ?? party).map(id => state.workers.find(worker => worker.id === id));
   const ready = open && party.length === site.crew && workers.every(expeditionAvailable)
@@ -202,7 +206,7 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
           {!open && <p className="expedition-locked"><Glyph name="lock"/> {site.event ? 'След остыл. Место может появиться снова.'
             : 'Собери или произведи каждый отмеченный припас, чтобы открыть вылазку.'}</p>}
           {(!site.event || open) && <ul className="expedition-loadout">{supplies.map(([key,count]) =>
-            <li key={key} className={stockCount(state,key) < count ? 'shortage' : ''}><Glyph name={GOODS[key].icon}/><span>{GOODS[key].label}
+            <li key={key} className={stockCount(state,key) < count ? 'shortage' : ''}><Glyph name={known.has(key) ? GOODS[key].icon : 'lock'}/><span>{known.has(key) ? GOODS[key].label : 'Неизвестный припас'}
               {missing.includes(key) && <small>Ещё не получено из хозяйства</small>}</span><strong>{stockCount(state,key)}/{count}</strong></li>)}</ul>}
           {open && <>
             <fieldset className="expedition-party"><legend>Кто пойдёт · {party.length}/{site.crew}</legend>{state.workers.map(worker => {
@@ -231,9 +235,9 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
             <button className="pixel-button mini" type="button" onClick={() => dispatch('setExpeditionOrder',{site:id,enabled:false})}>Остановить</button></>
             : <div className="expedition-supplies">
               <GameSelect label="Период" value={hours} onChange={setHours}
-                options={[{value:.5,label:'30 мин'},{value:1,label:'1 ч'},{value:2,label:'2 ч'}]}/>
+                options={EXPEDITION_BALANCE.routineHours.map(value => ({value,label:value < 1 ? `${value * 60} мин` : `${value} ч`}))}/>
               <GameSelect label="Оставлять на складе" value={reserve} onChange={setReserve}
-                options={[{value:0,label:'0'},{value:10,label:'10'},{value:25,label:'25'},{value:50,label:'50'}]}/>
+                options={EXPEDITION_BALANCE.routineReserves.map(value => ({value,label:String(value)}))}/>
               <button className="pixel-button mini" type="button" disabled={party.length !== site.crew}
                 onClick={() => dispatch('setExpeditionOrder',{site:id,ids:party,hours,reserve,enabled:true})}>Повторять с выбранной группой</button>
             </div>}

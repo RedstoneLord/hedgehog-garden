@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   act, advance, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, flowerActive, flowerDetection, FOREST_WORKPLACE, groupCapacity, hirePrice,
-  importGame, newGame, nextLevelXp, orchardBeds, PLOTS, potatoAvailable, productionRate, restoreGame, seedPrice, UPGRADES, upgradeStatus, visibleUpgrades, workerCharacteristics, workerWorkplace,
+  importGame, newGame, nextLevelXp, orchardBeds, PLOTS, potatoAvailable, productionRate, restoreGame, seedPrice, UPGRADES, upgradeStatus, visibleUpgrades, workerActivity, workerCharacteristics, workerWorkplace,
 } from '../src/game.js';
 import { beginnerTask } from '../src/tutorial.js';
 import { advanceDialogue } from '../src/hedge-dialogue.js';
@@ -287,6 +287,44 @@ test('new tree upgrades branch from their prerequisites and apply their bonuses'
   const boosted = act(upgraded, 'flower', { id: upgraded.flowers[0].id });
   assert.ok(Math.abs(workerCharacteristics(boosted, boosted.workers[0]).speed / trained.speed - 1.7) < .0001);
   assert.equal(upgraded.xp, base.xp - [...branches, ...additions].reduce((total, id) => total + UPGRADES[id].cost, 0));
+});
+
+test('harvest activity identifies the target and the crop actually being carried', () => {
+  const state = start();
+  const [worker] = state.workers;
+  const job = { kind:'pick', tree:99, workers:[worker.id] };
+  const tree = { id:job.tree };
+  state.jobs = [job];
+  state.trees = [tree];
+  const crops = {
+    red:'яблоки', gold:'яблоки', forest:'яблоки', berry:'ягоды', wheat:'пшеницу', potato:'картофель',
+    beet:'свёклу', carrot:'морковь', mushroom:'грибы', pear:'груши', marshBerry:'болотные ягоды',
+  };
+  for (const [variety,crop] of Object.entries(crops)) {
+    delete job.variety;
+    tree.variety = variety;
+    job.phase = 'pick';
+    assert.equal(workerActivity(state,worker), `Собирает ${crop}`);
+    Object.assign(job,{ phase:'basket', variety, load:2 });
+    assert.equal(workerActivity(state,worker), `Несёт ${crop} в корзину`);
+  }
+  Object.assign(job,{ phase:'seek', variety:undefined });
+  tree.variety = 'wheat';
+  assert.equal(workerActivity(state,worker),'Идёт к пшеничным грядкам');
+  Object.assign(job,{ phase:'basket', variety:'wheat', extraCargo:{ berry:1 }, load:2 });
+  assert.equal(workerActivity(state,worker),'Несёт смешанный урожай в корзину');
+  job.load = 1;
+  assert.equal(workerActivity(state,worker),'Несёт ягоды в корзину');
+  Object.assign(job,{ kind:'forage', phase:'return' });
+  assert.equal(workerActivity(state,worker),'Несёт ягоды к дому');
+});
+
+test('a pair gathering farm crops uses crop dialogue', () => {
+  const state = act({ ...start(), apples:1000 }, 'recruit');
+  state.time = BALANCE.talkCooldown;
+  state.jobs = [{ kind:'pick', phase:'basket', variety:'wheat', workers:state.workers.map(worker => worker.id) }];
+  advanceDialogue(state,BALANCE.talkCooldown);
+  assert.deepEqual(state.quote.lines,['Урожай сегодня богатый.','Унесём за раз!']);
 });
 
 test('collaboration does not repeat the dialogue on the next trip', () => {

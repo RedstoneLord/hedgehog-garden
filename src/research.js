@@ -1,3 +1,6 @@
+import { POWER_BALANCE as power, RESEARCH_REWARDS as rewards, RESEARCH_PROGRESS as pacing, RECRUITMENT, PROJECTS, RESEARCH_BUILDINGS, LEGACY_RECIPE_RESEARCH,
+  FUELS, WIRE_RANGE, GRID_COVERAGE, POWER_OUTPUT as output, POWER_CONSUMPTION as consumerTypes,
+  BATTERY_CAPACITIES as capacities } from './config.js';
 import { movementPerks, perkEffect, workerPerks } from './perks.js';
 import { researchUnlocked } from './commission.js';
 import { HOUSE, isFieldCrop, skilledWorkRate } from './orchard.js';
@@ -7,6 +10,7 @@ import { regionAt, riverDistance, terrainKind, WORLD } from './terrain.js';
 import { recordReceipt } from './resource-receipts.js';
 import { hasDiscovery } from './expeditions.js';
 import { recordWork } from './worker-records.js';
+import { correctResearchAnswer, makeLeisureChallenge, makeResearchChallenge } from './research-challenges.js';
 
 export const RESEARCH_BRANCHES = {
   agricultural: 'Земледелие', electrical: 'Электричество', industry: 'Производство',
@@ -14,93 +18,13 @@ export const RESEARCH_BRANCHES = {
 };
 // Each project has work, a material order, and a coin charge. The first tier is
 // deliberately small relative to the commission so it has an immediate payoff.
-export const PROJECTS = {
-  irrigation: ['Полив', 'agricultural', 1, [], 4, 250, {wheat:30, berries:40}, 'Открывает насос для ягод и пшеницы.'],
-  wideSpray: ['Широкий полив', 'agricultural', 2, ['irrigation'], 12, 750, {wheat:160, flour:50}, 'Увеличивает радиус насоса.'],
-  orchardCare: ['Уход за яблонями', 'agricultural', 3, ['wideSpray'], 22, 1450, {apples:400, compote:80}, 'Полив ускоряет созревание яблонь.'],
-  fieldTrials: ['Полевые опыты', 'agricultural', 3, ['wideSpray'], 21, 1550, {wheat:350, berries:300}, 'Добавляет по два плода или зерна за урожай.'],
-  electricity: ['Электричество', 'electrical', 1, [], 4, 300, {coal:20, fuel:10}, 'Открывает генератор, столбы и работу исследователя.'],
-  metering: ['Учёт нагрузки', 'electrical', 2, ['electricity'], 10, 650, {fuel:40, flour:70}, 'Открывает прогноз нагрузки и времени работы.'],
-  battery: ['Аккумуляторы', 'electrical', 3, ['metering'], 18, 1350, {fuel:120, coal:150}, 'Открывает большие аккумуляторы.'],
-  waterwheel: ['Водяное колесо', 'electrical', 3, ['metering'], 21, 1600, {coal:200, bread:80}, 'Открывает генерацию у реки.'],
-  wind: ['Ветряная турбина', 'electrical', 4, ['battery'], 34, 2700, {fuel:210, wheat:360}, 'Открывает генерацию на открытых участках.'],
-  bearings: ['Надёжные подшипники', 'electrical', 3, ['metering'], 20, 1400, {coal:200, fuel:100}, 'Генератор дольше работает между поломками.'],
-  factoryEfficiency: ['Экономная фабрика', 'industry', 2, ['electricity'], 14, 1050, {slices:120, fuel:85}, 'Фабрики делают партии на 15% быстрее.'],
-  retrofit: ['Электропривод', 'industry', 3, ['factoryEfficiency'], 23, 1750, {coal:200, compote:100, fuel:100}, 'Переводит выбранную фабрику на электричество.'],
-  modular: ['Сборный склад', 'industry', 3, ['factoryEfficiency'], 19, 1350, {bread:100, flour:175}, 'Увеличивает рабочие запасы станций.'],
-  freight: ['Служба доставки', 'industry', 2, ['electricity'], 14, 1000, {bread:100, fuel:85}, 'Увеличивает грузоподъёмность тракторов.'],
-  labExpansion: ['Расширение лаборатории', 'industry', 4, ['retrofit'], 34, 2800, {jam:160, bread:200, fuel:180}, 'Лаборатории производят больше ОИ.'],
-  training: ['Учебная площадка', 'workforce', 2, ['irrigation'], 11, 850, {provisions:45, bread:60}, 'Открывает курсы для ёжиков.'],
-  advancedCourses: ['Сложные курсы', 'workforce', 3, ['training'], 23, 1550, {provisions:140, pie:45}, 'Разрешает тренировать характеристики до 20.'],
-  mating: ['Семейный домик', 'workforce', 3, ['training'], 21, 1700, {provisions:90, jam:65}, 'Открывает станцию для появления потомства.'],
-  recovery: ['Восстановление', 'workforce', 3, ['training'], 18, 1350, {provisions:110, puree:120}, 'Ёжики быстрее отдыхают.'],
-  decoration: ['Садовая мастерская', 'comfort', 2, ['irrigation'], 9, 650, {apples:210, puree:50}, 'Открывает скамьи и клумбы.'],
-  frontage: ['Уютная витрина', 'comfort', 3, ['decoration'], 17, 1200, {compote:95, mixedJam:45}, 'Открывает украшения, привлекающие покупателей.'],
-  comfort: ['Уютное рабочее место', 'comfort', 3, ['decoration'], 18, 1250, {bread:100, provisions:60}, 'Открывает навесы для ускорения работы.'],
-  landscape: ['Садовая коллекция', 'comfort', 3, ['decoration'], 18, 1300, {berries:250, berryCompote:95}, 'Открывает статуи, дорожки и цветники.'],
-  wardrobe: ['Гардероб', 'comfort', 3, ['decoration'], 17, 1250, {jam:65, wheat:200}, 'Открывает выбор из трёх новых образов.'],
-  puzzle: ['Стол головоломок', 'leisure', 2, ['irrigation'], 10, 700, {apples:180, flour:70}, 'Открывает игры на логику за монеты.'],
-  games: ['Садовые игры', 'leisure', 3, ['puzzle'], 17, 1300, {bread:120, slices:160}, 'Добавляет игры на память и счёт.'],
-  chance: ['Стол удачи', 'leisure', 3, ['puzzle'], 16, 1400, {pie:75, compote:140}, 'Открывает игры со ставками в монетах.'],
-  recreation: ['Уголок отдыха', 'leisure', 3, ['games'], 19, 1450, {provisions:140, berryCompote:95}, 'Открывает мебель для зоны досуга.'],
-  efficientPumps: ['Экономный насос', 'shared', 3, ['irrigation','metering'], 16, 1250, {coal:150, wheat:225}, 'Снижает потребление насосов с 4 до 3.'],
-  biofuel: ['Плодовое биотопливо', 'shared', 4, ['fieldTrials','electricity'], 24, 1650, {apples:400, berries:320, fuel:65}, 'Открывает новое топливо из яблок и ягод.'],
-  poweredLoading: ['Электропогрузка', 'shared', 3, ['metering','freight'], 21, 1500, {fuel:100, flour:180}, 'Сокращает погрузку корзин возле сети.'],
-  lounge: ['Комната отдыха', 'shared', 4, ['recovery','comfort'], 26, 2000, {provisions:180, bread:175}, 'Открывает место для быстрого отдыха.'],
-  lamps: ['Светлая лавка', 'shared', 4, ['electricity','frontage'], 23, 1750, {berryCompote:140, mixedJam:80}, 'Освещённые украшения привлекают покупателей.'],
-  festival: ['Праздничная поляна', 'shared', 4, ['landscape','games'], 26, 2200, {pie:110, berries:460}, 'Открывает украшения для оживлённой площади.'],
-  controls: ['Управление сетью', 'shared', 5, ['bearings','labExpansion'], 40, 3200, {fuel:320, jam:220, coal:460}, 'Упрощает диагностику и снижает затраты на ремонт.'],
-  fungiculture: ['Лесная грибница','agricultural',2,['irrigation'],12,650,{mushrooms:12,wheat:36},'Открывает выращивание грибов и рецепт грибного пирога.'],
-  rootBeds: ['Глубокие грядки','agricultural',3,['irrigation'],18,950,{potatoes:26,carrots:26,beets:20},'Увеличивает урожай корнеплодов.'],
-  fieldKitchen: ['Полевая кухня','industry',2,['irrigation'],12,725,{potatoes:16,carrots:14,flour:28},'Открывает картофельные пайки и овощное рагу.'],
-  rootPreserves: ['Запасы на зиму','industry',3,['fieldKitchen'],19,1100,{beets:24,jars:12,potatoes:34},'Открывает рецепт маринованной свёклы.'],
-  orchardDrinks: ['Садовые напитки','industry',3,['fieldKitchen'],16,950,{pears:20,apples:150},'Открывает рецепт грушевого компота.'],
-  wetlandCrops: ['Болотные культуры','agricultural',4,['rootBeds'],23,1550,{marshBerries:26,mushrooms:16},'По гербарию открывает варенье. Болотные ягоды у реки растут на 30% быстрее по времени.'],
-  farmGlass: ['Фермерская теплица','agricultural',4,['rootBeds'],24,1750,{beets:30,flour:55,carrots:32},'По схеме из оранжереи открывает ускоряющую рост теплицу для фермы.'],
-  expandedBeds: ['Спальные ниши','workforce',3,['training'],18,1200,{potatoes:28,provisions:45},'В каждом доме появляются два дополнительных места.'],
-  rowHousing: ['Крепкие антресоли','workforce',4,['expandedBeds'],24,2200,{potatoRations:30,flour:95,carrots:40},'В дополнительных домах появляется ещё по два места.'],
-  routineTrips: ['Походное расписание','workforce',4,['training'],20,1350,{bread:55,carrotStew:15},'Позволяет повторять обследованные экспедиции по расписанию.'],
-  offlineShop: ['Запасная смена','industry',3,['factoryEfficiency'],22,1450,{potatoRations:20,coal:90},'Мастерские могут завершать до четырёх партий за первые пять минут вне игры.'],
-  offlineShop2: ['Дежурная смена','industry',4,['offlineShop'],32,2400,{carrotStew:30,mushroomPie:22,fuel:150},'Вне игры мастерские работают до двенадцати партий за первые пятнадцать минут.'],
-};
-export const RESEARCH_BUILDINGS = {
-  lab: ['Лаборатория','table',650,null],
-  generator: ['Генератор','fuel',900,'electricity'],
-  pole: ['Столб','track',65,'electricity'],
-  battery: ['Аккумулятор','fuel',550,'battery'],
-  wheel: ['Водяное колесо','water',1350,'waterwheel'],
-  turbine: ['Ветряная турбина','flower',1700,'wind'],
-  pump: ['Насос','water',420,'irrigation'],
-  trainer: ['Учебная площадка','strength',850,'training'],
-  mating: ['Семейный домик','house',1100,'mating'],
-  wardrobe: ['Гардероб','edit',600,'wardrobe'],
-  puzzle: ['Стол головоломок','table',400,'puzzle'],
-  chance: ['Стол удачи','coin',500,'chance'],
-  bench: ['Скамья','bed',90,'decoration'],
-  gardenPath: ['Садовая тропинка','track',55,'decoration'],
-  gardenFence: ['Декоративная ограда','fence',95,'landscape'],
-  flowers: ['Цветник','flower',140,'decoration'],
-  sign: ['Вывеска','market',210,'frontage'],
-  shelter: ['Навес','house',240,'comfort'],
-  statue: ['Статуя','crown',380,'landscape'],
-  lounge: ['Место отдыха','bed',400,'lounge'],
-  lamp: ['Фонарь','gold',250,'lamps'],
-  square: ['Праздничная клумба','flower',440,'festival'],
-  playset: ['Игровой стол','table',350,'recreation'],
-};
 export const hasResearch = (state, key) => state.research?.projects?.includes(key) ?? false;
 export const researchSites = state => state.research?.sites ?? [];
 export const researchSite = (state, id) => researchSites(state).find(site => site.id === id);
 export const stationLabel = site => RESEARCH_BUILDINGS[site.kind]?.[0] ?? '';
-export const FUELS = { coal: 22, fuel: 60, biofuel: 46 };
-const WIRE_RANGE = 360;
-export const GRID_COVERAGE = 290;
-export const wireRange = state => state.upgrades.includes('insulatedPoles') ? WIRE_RANGE * 1.1 : WIRE_RANGE;
-const output = { generator: 12, wheel: 7, turbine: 9 };
-const consumerTypes = { lab: 5, pump: 4, lamp: 1 };
-const capacities = { generator: 14, battery: 130 };
-export const fuelCapacity = state => hasResearch(state, 'controls') ? 32 : 24;
-const workerAt = (worker, site) => distance(worker, site) < 12;
+export const wireRange = state => state.upgrades.includes('insulatedPoles') ? WIRE_RANGE * power.insulation : WIRE_RANGE;
+export const fuelCapacity = state => hasResearch(state, 'controls') ? power.controlsFuelCapacity : power.fuelCapacity;
+const workerAt = (worker, site) => distance(worker, site) < power.pickupRadius;
 const typeFor = { lab:'researcher', generator:'operator' };
 
 export function researchWorkplaces(state) {
@@ -108,95 +32,153 @@ export function researchWorkplaces(state) {
     id: site.id, industryId: site.id, kind: site.kind, label: stationLabel(site), icon: RESEARCH_BUILDINGS[site.kind][1], roles: [typeFor[site.kind]],
   }));
 }
-const workshopDemand = (state, site) => site.electric && (site.batch?.method === 'factory' || !site.batch && site.automatic !== false && canCraft(state,site,site.recipe)) ? 8 : 0;
+const workshopDemand = (state, site) => site.electric && (site.batch?.method === 'factory' || !site.batch && site.automatic !== false && canCraft(state,site,site.recipe)) ? power.electricFactoryDemand : 0;
 export const chargeCapacity = site => capacities[site.kind] ?? 0;
 export function researchBuildSite(state, kind, point) {
   if (!researchUnlocked(state) || !Object.hasOwn(RESEARCH_BUILDINGS, kind) || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return null;
   const { x, y } = point;
-  if (x < WORLD.x + 24 || y < WORLD.y + 24 || x > WORLD.x + WORLD.width - 24 || y > WORLD.y + WORLD.height - 24
-    || terrainKind(point) !== 'ground' || kind === 'wheel' && riverDistance(point) > 140
+  const { placement } = power;
+  if (x < WORLD.x + placement.mapMargin || y < WORLD.y + placement.mapMargin
+    || x > WORLD.x + WORLD.width - placement.mapMargin || y > WORLD.y + WORLD.height - placement.mapMargin
+    || terrainKind(point) !== 'ground' || kind === 'wheel' && riverDistance(point) > placement.bankRange
     || kind === 'turbine' && regionAt(x,y) === 'forest') return null;
-  const clearance = kind === 'pole' ? 28 : 57;
+  const clearance = kind === 'pole' ? placement.poleGap : placement.buildingGap;
   if ([HOUSE, ...researchSites(state), ...industryStations(state), ...state.trade.stalls, ...state.orchards.map(plot => plot.basket)].some(site => distance(site, point) < clearance)
-    || state.trees.some(tree => distance(tree, point) < 28)) return null;
+    || state.trees.some(tree => distance(tree, point) < placement.treeGap)) return null;
   return { x, y };
 }
-export function researchBlocked(state, key) {
-  const project = PROJECTS[key];
-  if (!researchUnlocked(state) || !project || hasResearch(state,key) || key === 'biofuel' && !state.industry.workshops.length
-    || key === 'farmGlass' && !hasDiscovery(state,'greenhouse') || key === 'wetlandCrops' && !hasDiscovery(state,'marsh')) return true;
-  return !project[3].every(id => hasResearch(state,id)) || (state.research?.rp ?? 0) < researchPointCost(state,key)
-    || state.trade.coins < project[5] || Object.entries(project[6]).some(([item, qty]) => stockCount(state,item) < qty);
+export function researchAvailable(state, key) {
+  if (!researchUnlocked(state) || !Object.hasOwn(PROJECTS,key) || hasResearch(state,key)) return false;
+  if (key === 'biofuel' && !state.industry.workshops.length
+    || key === 'farmGlass' && !hasDiscovery(state,'greenhouse') || key === 'wetlandCrops' && !hasDiscovery(state,'marsh')) return false;
+  return PROJECTS[key][3].every(prior => hasResearch(state,prior));
 }
-export const researchPointCost = (state,key) => Math.max(0,PROJECTS[key][4] - (state.research?.assistantCredit?.[key] ?? 0));
+
+const projectCosts = Object.fromEntries(Object.entries(PROJECTS).map(([key,[,,tier,,points,coins,materials]]) => [key,{
+  points:Math.ceil(points * pacing.pointScale[tier]),
+  coins:Math.ceil(coins * pacing.coinScale[tier]),
+  materials:Object.fromEntries(Object.entries(materials).map(([item, qty]) => [item,Math.ceil(qty * pacing.materialScale[tier])])),
+  time:pacing.minimumWorkMs[tier],
+}]));
+export const researchQuote = key => projectCosts[key];
+export const researchProgress = (state, key) => state.research?.progress?.[key] ?? { points:0, time:0 };
+export const researchCooldown = state => Math.max(0, (state.research?.manualReadyAt ?? 0) - state.time);
+
+export function researchBlocked(state, key) {
+  if (!researchAvailable(state,key)) return true;
+  const quote = researchQuote(key);
+  const progress = researchProgress(state,key);
+  return progress.points < quote.points || progress.time < quote.time
+    || state.trade.coins < quote.coins || Object.entries(quote.materials).some(([item, qty]) => stockCount(state,item) < qty);
+}
+
+export function migrateResearch(state) {
+  const research = state.research;
+  if (!research) return;
+  if (!research.recipeCatalog) {
+    research.legacyRecipes = Object.entries(LEGACY_RECIPE_RESEARCH).filter(([,key]) => hasResearch(state,key)).map(([key]) => key);
+    research.recipeCatalog = true;
+  }
+  if (research.progress) return;
+  research.progress = Object.fromEntries(Object.entries(research.assistantCredit ?? {})
+    .filter(([key, points]) => researchAvailable(state,key) && Number.isSafeInteger(points) && points > 0)
+    .map(([key, points]) => [key,{ points:Math.min(points, researchQuote(key).points), time:0 }]));
+  research.legacyPoints = research.rp;
+  delete research.rp;
+  delete research.assistantCredit;
+  if (research.challenge && !research.challenge.leisure) research.challenge = null;
+  for (const site of research.sites) if (site.kind === 'lab') {
+    delete site.work;
+    delete site.assistantProject;
+  }
+}
+
 export function initializeResearch(state) {
-  state.research ??= { rp: 0, preview: 0, projects: [], sites: [], challenge: null, training: {}, pairings: {}, wardrobe: {} };
+  state.research ??= { projects:[], sites:[], progress:{}, challenge:null, recipeCatalog:true };
+  migrateResearch(state);
   return state.research;
 }
+
+function addProjectPoints(state, key, points) {
+  const progress = state.research.progress[key];
+  const amount = Math.min(points,researchQuote(key).points-progress.points);
+  progress.points += amount;
+  return amount;
+}
+
+function closeChallenge(state, result) {
+  const research = state.research;
+  const challenge = research.challenge;
+  if (!challenge.leisure) research.manualReadyAt = state.time + rewards.manualCooldownMs;
+  research.challenge = null;
+  research.challengeResult = { ...result, project:challenge.project, stationId:challenge.stationId };
+}
+
 const pick = (state, count) => {
   state.random = (1664525 * state.random + 1013904223) >>> 0;
   return Math.floor(state.random / 4294967296 * count);
 };
-const questions = [
-  ['Какой ресурс производит угольная шахта?', ['Уголь','Мука','Яблоки','Стекло']],
-  ['Что нужно всходам пшеницы после посадки?', ['Вода','Топливо','Монеты','Мука']],
-  ['Как называется плод дуба?', ['Жёлудь','Орех','Груша','Шишка']],
-  ['Из чего получается мука в мастерской?', ['Пшеница','Банки','Ягоды','Уголь']],
-];
-function makeChallenge(state, type, difficulty) {
-  const a = 2 + pick(state, 4 + difficulty * 6), b = 2 + pick(state, 4 + difficulty * 5);
-  if (type === 'quiz') {
-    const [text, values] = questions[pick(state,questions.length)];
-    const offset = pick(state,values.length);
-    return { text, values:[...values.slice(offset),...values.slice(0,offset)], answer: values[0] };
-  }
-  if (type === 'memory') {
-    const code = Array.from({length:difficulty + 2}, () => 1 + pick(state,9)).join('');
-    return { text:code, answer:code, memory:true };
-  }
-  if (type === 'logic') {
-    const step = difficulty * 2;
-    return { text: `${a}, ${a+step}, ${a+step*2}, ${a+step*3}, …`, answer: a+step*4 };
-  }
-  return { text: difficulty === 1 ? `${a} + ${b} = ?` : difficulty === 2 ? `${a} × ${b} = ?` : `${a} × ${b} − ${b} = ?`,
-    answer: difficulty === 1 ? a + b : difficulty === 2 ? a*b : a*b-b };
-}
 
 export const researchActions = {
+  selectResearchProject(state, { key }) {
+    if (!researchAvailable(state,key) || state.research?.active === key) return false;
+    const research = initializeResearch(state);
+    if (research.challenge && !research.challenge.leisure) closeChallenge(state,{kind:'abandoned'});
+    const progress = research.progress[key] ??= { points:0, time:0 };
+    if (research.legacyPoints > 0) {
+      addProjectPoints(state,key,Math.min(research.legacyPoints,Math.floor(researchQuote(key).points * pacing.legacyShare)));
+      delete research.legacyPoints;
+    }
+    research.active = key;
+    return true;
+  },
   buyResearch(state, { key }) {
     if (researchBlocked(state,key)) return false;
-    const [, , , , , coins, goods] = PROJECTS[key];
-    const rp = researchPointCost(state,key);
-    state.research.rp -= rp;
+    const { coins, materials } = researchQuote(key);
     state.trade.coins -= coins;
-    for (const [item, qty] of Object.entries(goods)) adjustStock(state,item,-qty);
-    state.research.projects.push(key);
-    if (state.research.assistantCredit) delete state.research.assistantCredit[key];
+    for (const [item, qty] of Object.entries(materials)) adjustStock(state,item,-qty);
+    const research = state.research;
+    research.projects.push(key);
+    delete research.progress[key];
+    if (research.active === key) {
+      delete research.active;
+      if (research.challenge && !research.challenge.leisure) closeChallenge(state,{kind:'abandoned'});
+    }
     return true;
   },
   startChallenge(state, { type, difficulty, stationId }) {
-    const site = researchSite(state,stationId);
-    const leisure = site?.kind === 'puzzle';
+    const leisure = researchSite(state,stationId)?.kind === 'puzzle';
     if (!researchUnlocked(state) || !['math','logic','quiz',...(leisure && hasResearch(state,'games') ? ['memory'] : [])].includes(type)
       || ![1,2,3].includes(difficulty) || stationId !== undefined && !leisure) return false;
     const research = initializeResearch(state);
-    if (research.challenge) return false;
-    research.challenge = { ...makeChallenge(state,type,difficulty), difficulty, leisure, stationId, serial:state.nextId++ };
+    const project = leisure ? undefined : research.active;
+    if (research.challenge || !leisure && (!project || researchCooldown(state)
+      || researchProgress(state,project).points >= researchQuote(project).points)) return false;
+    const makeChallenge = leisure ? makeLeisureChallenge : makeResearchChallenge;
+    research.challenge = { ...makeChallenge(type,difficulty,count => pick(state,count)), difficulty, leisure, project,
+      stationId, serial:state.nextId++, attempts:0 };
+    delete research.challengeResult;
     return true;
   },
-  solveChallenge(state, { guess }) {
-    const challenge = state.research?.challenge;
-    if (!challenge || String(guess).trim() !== String(challenge.answer)) return false;
-    const amount = [0,4,7,10][challenge.difficulty];
-    if (challenge.leisure) state.trade.coins += amount * 3;
-    else state.research.rp += amount;
-    recordReceipt(state, challenge.stationId ?? 'manual-research', challenge.leisure ? 'coin' : 'flask', challenge.leisure ? amount * 3 : amount);
-    state.research.challenge = null;
+  solveChallenge(state, { guess, serial }) {
+    const research = state.research;
+    const challenge = research?.challenge;
+    if (!challenge || serial !== challenge.serial || !challenge.leisure && challenge.project !== research.active) return false;
+    if (!correctResearchAnswer(challenge,guess)) {
+      if (challenge.leisure) return false;
+      if (++challenge.attempts >= rewards.manualAttempts) closeChallenge(state,{kind:'failed'});
+      return true;
+    }
+    const amount = challenge.leisure ? rewards.leisureCoins[challenge.difficulty]
+      : addProjectPoints(state,challenge.project,rewards.manualRP[challenge.difficulty]);
+    if (challenge.leisure) state.trade.coins += amount;
+    recordReceipt(state, challenge.stationId ?? 'manual-research', challenge.leisure ? 'coin' : 'flask', amount);
+    closeChallenge(state,{kind:'correct',amount});
     return true;
   },
   abandonChallenge(state) {
     if (!state.research?.challenge) return false;
-    state.research.challenge = null;
+    closeChallenge(state,{kind:'abandoned'});
     return true;
   },
   buildResearch(state, { kind, point }) {
@@ -218,7 +200,7 @@ export const researchActions = {
   carryFuel(state, { id }) {
     const site = researchSite(state,id);
     if (site?.kind !== 'generator') return false;
-    const amount = Math.min(8, fuelCapacity(state) - (site.stock[site.fuel] ?? 0), stockCount(state,site.fuel));
+    const amount = Math.min(power.manualFuel, fuelCapacity(state) - (site.stock[site.fuel] ?? 0), stockCount(state,site.fuel));
     if (amount <= 0) return false;
     adjustStock(state,site.fuel,-amount);
     site.stock[site.fuel] = (site.stock[site.fuel] ?? 0) + amount;
@@ -227,7 +209,7 @@ export const researchActions = {
   },
   repairGenerator(state, { id }) {
     const site = researchSite(state,id);
-    const cost = hasResearch(state,'controls') ? 4 : 8;
+    const cost = hasResearch(state,'controls') ? power.controlsCoalRepair : power.coalRepair;
     if (site?.kind !== 'generator' || !site.broken || stockCount(state,'coal') < cost) return false;
     adjustStock(state,'coal',-cost);
     site.broken = false;
@@ -241,8 +223,8 @@ export const researchActions = {
     return true;
   },
   playChance(state, { id, stake }) {
-    if (researchSite(state,id)?.kind !== 'chance' || ![10,25,50].includes(stake) || state.trade.coins < stake) return false;
-    const won = pick(state,100) < 46;
+    if (researchSite(state,id)?.kind !== 'chance' || !rewards.stakes.includes(stake) || state.trade.coins < stake) return false;
+    const won = pick(state,100) < rewards.chanceWinPercent;
     state.trade.coins += won ? stake : -stake;
     recordReceipt(state, id, 'coin', won ? stake : -stake);
     state.research.chance = { id, won, stake, serial: state.nextId++ };
@@ -307,18 +289,24 @@ export function poweredNear(state, point) {
   return researchSites(state).some(site => (site.output > 0 || site.power > 0) && distance(site,point) <= GRID_COVERAGE);
 }
 export function loungeNear(state, worker) {
-  return hasResearch(state,'lounge') && researchSites(state).some(site => site.kind === 'lounge' && distance(site,worker) <= 230);
+  return hasResearch(state,'lounge') && researchSites(state).some(site => site.kind === 'lounge' && distance(site,worker) <= power.loungeRadius);
 }
 export function decorationBonus(state, point, kind) {
   const sites = researchSites(state);
   return kind === 'work'
-    ? Math.min(.12, sites.filter(site => site.kind === 'shelter' && distance(site,point) < 230).length * .04)
-    : Math.min(.28, sites.filter(site => (['sign','square'].includes(site.kind) || site.kind === 'lamp' && site.power > 0) && distance(site,point) < 265).length
-      * (state.upgrades.includes('marketBeautification') ? .077 : .07));
+    ? Math.min(power.shelterLimit, sites.filter(site => site.kind === 'shelter' && distance(site,point) < power.shelterRadius).length * power.shelterBonus)
+    : Math.min(power.decorLimit, sites.filter(site => (['sign','square'].includes(site.kind) || site.kind === 'lamp' && site.power > 0) && distance(site,point) < power.decorRadius).length
+      * (state.upgrades.includes('marketBeautification') ? power.upgradedDecorBonus : power.decorBonus));
 }
 
 export function advanceResearch(state, seconds, plan, water, earned) {
   if (!state.research || !seconds) return;
+  const research = initializeResearch(state);
+  const project = research.active;
+  const projectProgress = project && research.progress[project];
+  const quote = project && researchQuote(project);
+  if (projectProgress) projectProgress.time = Math.min(quote.time, projectProgress.time + Math.round(seconds*1000));
+  const researching = projectProgress && projectProgress.points < quote.points;
   const sites = researchSites(state);
   if (!sites.length && !state.industry.workshops.some(site => site.electric)) return;
   const busy = new Set(state.jobs.flatMap(job => job.workers));
@@ -337,10 +325,10 @@ export function advanceResearch(state, seconds, plan, water, earned) {
           if (amount > accepted) adjustStock(state,key,amount - accepted,nearestHome(state,site));
           delete worker.powerCargo;
         }
-      } else if (!site.broken && (site.stock[site.fuel] ?? 0) < 5) {
+      } else if (!site.broken && (site.stock[site.fuel] ?? 0) < power.generatorReorder) {
         const home = nearestHome(state,site,site.fuel);
         if (home && workerAt(worker,home)) {
-          const amount = Math.min(homeStock(state,home,site.fuel),fuelCapacity(state) - (site.stock[site.fuel] ?? 0),10 + perkEffect(worker,'fuelCarry'));
+          const amount = Math.min(homeStock(state,home,site.fuel),fuelCapacity(state) - (site.stock[site.fuel] ?? 0),power.operatorFuel + perkEffect(worker,'fuelCarry'));
           adjustStock(state,site.fuel,-amount,home);
           worker.powerCargo = { key:site.fuel, amount };
         } else if (home) {
@@ -355,7 +343,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
   function walk(worker,target) {
     const route = worker.researchRoute;
     if (!route || route.x !== target.x || route.y !== target.y) worker.researchRoute = plan(worker,target);
-    if (worker.researchRoute) followRoute(worker,worker.researchRoute,(115 + (worker.stats.speed - 5) * 6) * movementPerks(state,worker),seconds,state.industry.roads);
+    if (worker.researchRoute) followRoute(worker,worker.researchRoute,(power.operatorSpeed + (worker.stats.speed - RECRUITMENT.defaultStat) * power.operatorSpeedPerStat) * movementPerks(state,worker),seconds,state.industry.roads);
   }
   for (const site of [...sites,...state.industry.workshops.filter(site => site.electric)]) { site.power = 0; if (output[site.kind]) site.output = 0; }
   const networks = powerNetworks(state);
@@ -368,38 +356,38 @@ export function advanceResearch(state, seconds, plan, water, earned) {
       const length = distance(worker,node);
       if (length < gap) { gap = length; nearest = net; }
     }
-    if (nearest) personalSupply.set(nearest,(personalSupply.get(nearest) ?? 0) + 8);
+    if (nearest) personalSupply.set(nearest,(personalSupply.get(nearest) ?? 0) + power.currentPower);
   }
   for (const net of networks) {
-    const want = site => site.kind === 'lab' ? (atSite.has(site.id) ? 5 : 0)
-      : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? 3 : consumerTypes[site.kind] ?? workshopDemand(state,site);
+    const want = site => site.kind === 'lab' ? (researching && atSite.has(site.id) ? consumerTypes.lab : 0)
+      : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? power.efficientPumpDemand : consumerTypes[site.kind] ?? workshopDemand(state,site);
     net.demand = net.consumers.reduce((sum,site) => sum + want(site),0);
     const generators = net.nodes.filter(site => site.kind === 'generator' && !site.broken);
     const banks = net.nodes.filter(site => chargeCapacity(site));
     const renewable = net.nodes.reduce((sum,site) => sum + (site.kind === 'wheel' ? output.wheel : site.kind === 'turbine' ? output.turbine : 0),personalSupply.get(net) ?? 0);
-    const thermal = generators.map(site => [site, Math.min(12, 12 * fuelSeconds(site) / seconds)]);
+    const thermal = generators.map(site => [site, Math.min(output.generator, output.generator * fuelSeconds(site) / seconds)]);
     for (const site of net.nodes) if (['wheel','turbine'].includes(site.kind)) site.output = output[site.kind];
     net.supply = renewable + thermal.reduce((sum,[,cap]) => sum + cap,0);
     let remaining = Math.max(0,net.demand - renewable);
     const charging = net.demand > 0 && net.supply >= net.demand
-      ? Math.min(2,banks.reduce((sum,site) => sum + (chargeCapacity(site) - (site.charge ?? 0)) / seconds,0)) : 0;
+      ? Math.min(power.batteryChargeRate,banks.reduce((sum,site) => sum + (chargeCapacity(site) - (site.charge ?? 0)) / seconds,0)) : 0;
     remaining = Math.max(0,net.demand + charging - renewable);
     for (const [site,cap] of thermal) {
       const spent = Math.min(remaining,cap);
       remaining -= spent;
       site.output = spent;
-      if (spent) useFuel(site,seconds * spent / 12);
+      if (spent) useFuel(site,seconds * spent / output.generator);
       const operator = atSite.get(site.id);
-      if (spent && !powerHedgehogs.some(worker => distance(worker,site) <= 50)) {
-        site.wear = (site.wear ?? 0) + seconds * spent / 12 * (operator ? .32 * perkEffect(operator,'wear',1) : 1);
-        if (site.wear >= (hasResearch(state,'bearings') ? 450 : 270)) site.broken = true;
-        if (operator && Math.floor(site.wear / 40) > Math.floor((site.wear - seconds * spent / 12 * .32) / 40)) earned?.(operator,'operator');
+      if (spent && !powerHedgehogs.some(worker => distance(worker,site) <= power.currentProtectionRadius)) {
+        site.wear = (site.wear ?? 0) + seconds * spent / output.generator * (operator ? power.operatorWear * perkEffect(operator,'wear',1) : 1);
+        if (site.wear >= (hasResearch(state,'bearings') ? power.bearingBreakWear : power.baseBreakWear)) site.broken = true;
+        if (operator && Math.floor(site.wear / power.maintenanceInterval) > Math.floor((site.wear - seconds * spent / output.generator * power.operatorWear) / power.maintenanceInterval)) earned?.(operator,'operator');
       }
     }
     const served = Math.max(0,net.demand - remaining);
     let storageNeed = net.demand - served;
     for (const bank of banks) if (storageNeed > 0 && bank.charge > 0) {
-      const drawn = Math.min(4,storageNeed,bank.charge / seconds);
+      const drawn = Math.min(power.batteryDrawRate,storageNeed,bank.charge / seconds);
       bank.charge -= drawn * seconds;
       storageNeed -= drawn;
     }
@@ -416,62 +404,60 @@ export function advanceResearch(state, seconds, plan, water, earned) {
   for (const site of sites) {
     const operator = atSite.get(site.id);
     if (operator && site.kind === 'generator' && site.broken) {
-      site.repair = (site.repair ?? 0) + seconds * skilledWorkRate(operator,'handling',.016);
-      if (site.repair >= (state.upgrades.includes('maintainerKit') ? 9 : 10) * perkEffect(operator,'repair',1) && researchActions.repairGenerator(state,{id:site.id})) {
+      site.repair = (site.repair ?? 0) + seconds * skilledWorkRate(operator,'handling',power.repairRatePerHandling);
+      if (site.repair >= (state.upgrades.includes('maintainerKit') ? power.kitRepairSeconds : power.repairSeconds) * perkEffect(operator,'repair',1) && researchActions.repairGenerator(state,{id:site.id})) {
         site.repair = 0;
         recordWork(state,operator,'repairs',1);
         earned?.(operator,'operator');
       }
-    } else if (site.kind === 'lab' && operator && site.power) {
-      site.assistantProject = null;
-      if (workerPerks(operator).includes('brightSpark')) {
-        if (!operator.assistantProject || hasResearch(state,operator.assistantProject)) {
-          const options = Object.keys(PROJECTS).filter(key => !hasResearch(state,key) && PROJECTS[key][3].every(prior => hasResearch(state,prior))
-            && (key !== 'farmGlass' || hasDiscovery(state,'greenhouse')) && (key !== 'wetlandCrops' || hasDiscovery(state,'marsh')));
-          operator.assistantProject = options.length ? options[pick(state,options.length)] : null;
-          operator.assistantWork = 0;
-        }
-        const key = operator.assistantProject;
-        site.assistantProject = key;
-        if (key && researchPointCost(state,key) > 0) {
-          operator.assistantWork = (operator.assistantWork ?? 0) + seconds * site.power;
-          const credit = Math.min(researchPointCost(state,key),Math.floor(operator.assistantWork / 15));
-          if (credit > 0) {
-            operator.assistantWork -= credit * 15;
-            const progress = state.research.assistantCredit ??= {};
-            progress[key] = (progress[key] ?? 0) + credit;
-          }
-        }
-      }
-      site.work = (site.work ?? 0) + seconds * site.power * (hasResearch(state,'labExpansion') ? 1.6 : 1) * perkEffect(operator,'research',1) * skilledWorkRate(operator,'foraging',.018) * (state.upgrades.includes('fieldNotes') ? 1.05 : 1);
-      const reward = Math.floor(site.work / 12);
+    } else if (site.kind === 'lab' && operator && site.power && researching) {
+      const rate = (hasResearch(state,'labExpansion') ? power.labExpansionRate : 1) * perkEffect(operator,'research',1)
+        * skilledWorkRate(operator,'foraging',power.labForagingRate) * (state.upgrades.includes('fieldNotes') ? power.fieldNotesRate : 1);
+      const assistant = workerPerks(operator).includes('brightSpark') ? 1 / power.assistantWorkPerRP : 0;
+      const amount = addProjectPoints(state,project,seconds * site.power * (rate / power.labWorkPerRP + assistant));
+      const total = (site.reportWork ?? 0) + amount;
+      const reward = Math.floor(total + Number.EPSILON);
+      site.reportWork = total - reward;
       if (reward) {
-        site.work -= reward * 12;
-        state.research.rp += reward;
         recordWork(state,operator,'research',reward);
-        recordReceipt(state, site.id, 'flask', reward);
+        recordReceipt(state,site.id,'flask',reward);
         earned?.(operator,'researcher');
       }
     } else if (site.kind === 'pump' && site.power) {
       site.work = (site.work ?? 0) + seconds * site.power;
-      if (site.work >= 4) {
-        site.work %= 4;
-        const radius = hasResearch(state,'wideSpray') ? 215 : 155;
+      if (site.work >= power.pumpCycle) {
+        site.work %= power.pumpCycle;
+        const radius = hasResearch(state,'wideSpray') ? power.widePumpRadius : power.pumpRadius;
         for (const tree of state.trees) if (distance(site,tree) <= radius) {
           if (isFieldCrop(tree.variety) && !tree.fruit && tree.readyAt === null) water(tree);
-          else if (hasResearch(state,'orchardCare') && !isFieldCrop(tree.variety) && tree.readyAt > state.time) tree.readyAt -= 800;
+          else if (hasResearch(state,'orchardCare') && !isFieldCrop(tree.variety) && tree.readyAt > state.time) tree.readyAt -= power.orchardPumpBonusMs;
         }
       }
     }
   }
 }
 
+function validProjectProgress(data) {
+  return !Array.isArray(data.progress) && typeof data.progress === 'object'
+    && Object.entries(data.progress).every(([key, progress]) => Object.hasOwn(projectCosts,key)
+      && Number.isFinite(progress?.points) && progress.points >= 0 && progress.points <= projectCosts[key].points
+      && Number.isFinite(progress.time) && progress.time >= 0 && progress.time <= projectCosts[key].time)
+    && (data.active === undefined || Object.hasOwn(data.progress,data.active) && !data.projects?.includes(data.active))
+    && (data.manualReadyAt === undefined || Number.isFinite(data.manualReadyAt) && data.manualReadyAt >= 0)
+    && (data.legacyPoints === undefined || Number.isSafeInteger(data.legacyPoints) && data.legacyPoints >= 0)
+    && (data.legacyRecipes === undefined || Array.isArray(data.legacyRecipes)
+      && data.legacyRecipes.every(key => Object.hasOwn(LEGACY_RECIPE_RESEARCH,key)));
+}
+
 export function validResearch(data) {
   if (data === undefined) return true;
-  return data && Number.isSafeInteger(data.rp) && data.rp >= 0 && Array.isArray(data.projects)
+  return data && (data.progress ? validProjectProgress(data) : Number.isSafeInteger(data.rp) && data.rp >= 0)
+    && Array.isArray(data.projects)
     && data.projects.every(key => Object.hasOwn(PROJECTS,key)) && Array.isArray(data.sites)
     && new Set(data.sites.map(site => site?.id)).size === data.sites.length
     && data.sites.every(site => site && Object.hasOwn(RESEARCH_BUILDINGS,site.kind) && typeof site.id === 'string'
       && Number.isFinite(site.x) && Number.isFinite(site.y)
       && (site.kind !== 'generator' || Object.hasOwn(FUELS,site.fuel) && site.stock && Object.entries(site.stock).every(([key,qty]) => Object.hasOwn(FUELS,key) && Number.isSafeInteger(qty) && qty >= 0)));
 }
+
+export { PROJECTS, RESEARCH_BUILDINGS, FUELS, GRID_COVERAGE };

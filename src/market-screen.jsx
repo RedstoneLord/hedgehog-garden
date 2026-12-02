@@ -1,3 +1,4 @@
+import { MARKET_BALANCE } from './config.js';
 import { shelfRoom } from './market-storage.js';
 import { marketDemand } from './siting.js';
 import { ScientistPanel } from './research-screen.jsx';
@@ -23,7 +24,7 @@ function deliveryStatus(state, stall, key, couriers, canDispatch) {
   if (trips.length) return `Ёжик идёт за товаром · ${name.toLowerCase()}.`;
   if (!shelfRoom(state, stall, key)) return 'Отсек этого товара занят или зарезервирован доставкой.';
   if (stockCount(state, key) <= (key === 'apples' ? stall.reserve : 0)) return `Нужно пополнить склад · ${name.toLowerCase()}.`;
-  if (!canDispatch) return 'Назначь снабженца или водителя трактора.';
+  if (!canDispatch) return state.industry.tractors.length ? 'Назначь снабженца или водителя трактора.' : 'Назначь снабженца.';
   return `Товар ждёт доставки · ${name.toLowerCase()}.`;
 }
 
@@ -76,7 +77,8 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
           </div>}
           {person && <div className="market-speech" key={`speech-${customer.id}`} role="status">
             <strong>{person.name}</strong>
-            <p>{order.line}</p>
+            <p>{!state.industry.unlocked && MARKET_BALANCE.earlyVisitorLines[customer.kind] && order.line === person.offers[0][3]
+              ? MARKET_BALANCE.earlyVisitorLines[customer.kind] : order.line}</p>
           </div>}
           {!person && <p className="market-wait">У прилавка пока тихо</p>}
         </section>
@@ -153,7 +155,7 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
           })}
           </div>
           <div className="market-actions">
-            <button type="button" className="pixel-button mini" disabled={state.trade.coins < 80} onClick={onMove}><Glyph name="map"/> Перенести · 80</button>
+            <button type="button" className="pixel-button mini" disabled={state.trade.coins < MARKET_BALANCE.relocationPrice} onClick={onMove}><Glyph name="map"/> Перенести · {MARKET_BALANCE.relocationPrice}</button>
             {remove ? <><button type="button" className="pixel-button mini" onClick={() => { act('removeMarket'); onClose(); }}>Подтвердить снос</button>
               <button type="button" className="pixel-button mini" onClick={() => setRemove(false)}>Отмена</button></>
               : <button type="button" className="pixel-button mini" onClick={() => setRemove(true)}><Glyph name="axe"/> Снести</button>}

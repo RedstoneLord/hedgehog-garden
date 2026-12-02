@@ -104,6 +104,12 @@ test('the quest checklist follows market milestones and opens production without
   assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['market-upgrades']);
   state.trade.marketUpgrades = 2;
   assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['berry-order','production-coins']);
+  const waiting = gardenGoals(state)[0];
+  assert.doesNotMatch(waiting.title + waiting.text, /ягод|ферм/i);
+  const [stall] = state.trade.stalls;
+  stall.customers.push({ phase:'queue', order:{ berries:3 } });
+  assert.match(gardenGoals(state)[0].title, /ягод/i);
+  stall.customers.pop();
   state.trade.berryKnown = true;
   assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['farm','production-coins']);
   state.trade.coins = 11000;

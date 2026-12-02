@@ -1,3 +1,4 @@
+import { WORKER_DEVELOPMENT as development, UNIQUE_EFFECTS, RECRUITMENT, PERK_WEIGHT_TOTAL, RETIRE_WINDOW } from './config.js';
 import { researchUnlocked } from './commission.js';
 import { adjustStock, housingCapacity, nearestHome, stockCount } from './industry.js';
 import { HOUSE, DEFAULT_STATS } from './orchard.js';
@@ -5,43 +6,44 @@ import { movementPerks, perkEffect, PERKS, rollPerk, workerPerks } from './perks
 import { hasResearch, researchSite } from './research.js';
 import { distance, followRoute } from './routes.js';
 
-export const RETIRE_WINDOW = 15 * 60 * 1000;
 const stats = Object.keys(DEFAULT_STATS);
-const bounded = value => Math.max(1,Math.min(20,Math.round(value)));
+const bounded = value => Math.max(development.minStat, Math.min(development.maxStat, Math.round(value)));
+const colors = RECRUITMENT.ordinaryColors + RECRUITMENT.rareColors;
+const hats = [null, ...RECRUITMENT.hats];
 function draw(state) {
   state.random = (Math.imul(state.random,1664525) + 1013904223) >>> 0;
   return state.random / 4294967296;
 }
 const pick = (state,list) => list[Math.floor(draw(state) * list.length)];
 export function trainingCost(state, worker, stat) {
-  const level = worker?.stats[stat] ?? 20;
-  const duration = Math.round(5500 * (level + 1) ** 1.52 * (level < 10 && state.upgrades.includes('apprenticeship') ? .9 : 1) * perkEffect(worker,'training',1));
-  return { duration, materials: level >= 14 ? Math.ceil((level - 12) * 4 * (state.upgrades.includes('instructorBench') ? .9 : 1)) : 0,
-    available: level < 20 && (level < 14 || hasResearch(state,'advancedCourses')) };
+  const level = worker?.stats[stat] ?? development.maxStat;
+  const duration = Math.round(development.trainBaseMs * (level + 1) ** development.trainGrowth * (level < development.apprenticeLevel && state.upgrades.includes('apprenticeship') ? development.apprenticeMultiplier : 1) * perkEffect(worker,'training',1));
+  return { duration, materials: level >= development.advancedMaterialLevel ? Math.ceil((level - development.provisionStartLevel) * development.provisionsPerLevel * (state.upgrades.includes('instructorBench') ? development.benchMultiplier : 1)) : 0,
+    available: level < development.maxStat && (level < development.advancedLevel || hasResearch(state,'advancedCourses')) };
 }
 export function chooseOffspring(state, first, second) {
   const result = { ...first.stats };
-  const extreme = draw(state) < .0006 ? pick(state,stats) : undefined;
+  const extreme = draw(state) < development.extremeStatChance ? pick(state,stats) : undefined;
   for (const key of stats) {
     const initialA = first.originalStats?.[key] ?? first.stats[key];
     const initialB = second.originalStats?.[key] ?? second.stats[key];
-    const mean = (initialA + initialB + .5 * (first.stats[key] - initialA + second.stats[key] - initialB)) / 2;
-    result[key] = extreme ? (key === extreme ? 20 : 1) : bounded(mean + (draw(state) < .28 ? pick(state,[-2,-1,1,2]) : 0));
+    const mean = (initialA + initialB + development.trainedStatShare * (first.stats[key] - initialA + second.stats[key] - initialB)) / 2;
+    result[key] = extreme ? (key === extreme ? development.maxStat : development.minStat) : bounded(mean + (draw(state) < development.statMutationChance ? pick(state,development.statMutations) : 0));
   }
   const a = workerPerks(first), b = workerPerks(second);
   const perks = [...new Set([...a,...b])].map(id => ({
     id, rank: draw(state),
-    eligible: draw(state) < (PERKS[id]?.tier === 'unique' ? (id === 'orchardEye' ? .0012 : .006) : a.includes(id) && b.includes(id) ? .6 : .28),
-  })).filter(item => item.eligible).sort((a,b) => a.rank-b.rank).slice(0,3).map(item => item.id);
-  if (perks.length < 3 && draw(state) < .085) {
-    const perk = rollPerk(draw(state)*100,draw(state));
+    eligible: draw(state) < (PERKS[id]?.tier === 'unique' ? (id === 'orchardEye' ? development.rareUniqueInheritance : development.uniqueInheritance) : a.includes(id) && b.includes(id) ? development.sharedPerkInheritance : development.singlePerkInheritance),
+  })).filter(item => item.eligible).sort((a,b) => a.rank-b.rank).slice(0,UNIQUE_EFFECTS.maxPerks).map(item => item.id);
+  if (perks.length < UNIQUE_EFFECTS.maxPerks && draw(state) < development.newPerkChance) {
+    const perk = rollPerk(draw(state)*PERK_WEIGHT_TOTAL,draw(state));
     if (!perks.includes(perk)) perks.push(perk);
   }
   const parent = draw(state) < .5 ? first : second;
   return { stats:result, originalStats:{...result}, perks, perk:null,
-    quills: draw(state) < .18 ? Math.floor(draw(state)*8) : parent.quills,
-    skin: draw(state) < .18 ? Math.floor(draw(state)*8) : parent.skin,
-    hat: draw(state) < .12 ? pick(state,[null,'berry','leaf','acorn']) : parent.hat };
+    quills: draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : parent.quills,
+    skin: draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : parent.skin,
+    hat: draw(state) < development.hatMutationChance ? pick(state,hats) : parent.hat };
 }
 export const reservedHousing = state => (state.pairingJobs ?? []).length;
 const busy = (state, worker) => worker.expeditionId || worker.freight || state.jobs.some(job => job.workers.includes(worker.id))
@@ -66,8 +68,8 @@ export const developmentActions = {
     const a = present(state,first), b = present(state,second);
     if (!validSite(state,siteId,'mating') || !a || !b || a === b || a.train || b.train || a.pairing || b.pairing || a.retirePending || b.retirePending
       || busy(state,a) || busy(state,b) || state.workers.length + reservedHousing(state) >= housingCapacity(state)
-      || stockCount(state,'provisions') < 8 || state.pairingJobs?.some(job => job.siteId === siteId)) return false;
-    adjustStock(state,'provisions',-8);
+      || stockCount(state,'provisions') < development.pairingProvisions || state.pairingJobs?.some(job => job.siteId === siteId)) return false;
+    adjustStock(state,'provisions',-development.pairingProvisions);
     const result = chooseOffspring(state,a,b);
     const job = { id:state.nextId++, siteId, first, second, result };
     (state.pairingJobs ??= []).push(job);
@@ -76,12 +78,12 @@ export const developmentActions = {
   },
   previewWardrobe(state, { id, siteId }) {
     const worker = present(state,id);
-    if (!worker || !validSite(state,siteId,'wardrobe') || worker.wardrobe || state.trade.coins < 40) return false;
-    state.trade.coins -= 40;
+    if (!worker || !validSite(state,siteId,'wardrobe') || worker.wardrobe || state.trade.coins < development.wardrobePrice) return false;
+    state.trade.coins -= development.wardrobePrice;
     const looks = [];
     const seen = new Set([`${worker.quills}/${worker.skin}/${worker.hat}`]);
-    while (looks.length < 3) {
-      const look = { quills:Math.floor(draw(state)*8), skin:Math.floor(draw(state)*8), hat:pick(state,[null,'berry','leaf','acorn']) };
+    while (looks.length < development.wardrobePreviews) {
+      const look = { quills:Math.floor(draw(state)*colors), skin:Math.floor(draw(state)*colors), hat:pick(state,hats) };
       const key = `${look.quills}/${look.skin}/${look.hat}`;
       if (!seen.has(key)) { seen.add(key); looks.push(look); }
     }
@@ -90,7 +92,7 @@ export const developmentActions = {
   },
   applyWardrobe(state, { id, index }) {
     const worker = present(state,id);
-    if (!worker?.wardrobe || !Number.isInteger(index) || index < -1 || index > 2) return false;
+    if (!worker?.wardrobe || !Number.isInteger(index) || index < -1 || index >= worker.wardrobe.length) return false;
     if (index >= 0) Object.assign(worker,worker.wardrobe[index]);
     delete worker.wardrobe;
     return true;
@@ -112,8 +114,8 @@ export const developmentActions = {
   replacePerk(state, { id, earn, replace }) {
     const worker = present(state,id);
     const perks = worker && workerPerks(worker);
-    if (!worker?.pendingPerks?.includes(earn) || perks.includes(earn) || (perks.length >= 3 && !perks.includes(replace))) return false;
-    worker.perks = perks.length >= 3 ? perks.map(perk => perk === replace ? earn : perk) : [...perks,earn];
+    if (!worker?.pendingPerks?.includes(earn) || perks.includes(earn) || (perks.length >= UNIQUE_EFFECTS.maxPerks && !perks.includes(replace))) return false;
+    worker.perks = perks.length >= UNIQUE_EFFECTS.maxPerks ? perks.map(perk => perk === replace ? earn : perk) : [...perks,earn];
     worker.pendingPerks = worker.pendingPerks.filter(perk => perk !== earn);
     return true;
   },
@@ -143,9 +145,9 @@ export function expireLodge(state, now = Date.now()) {
 export function advanceDevelopment(state, seconds, plan, createWorker, applyAssignment, maxStamina, now = Date.now()) {
   expireLodge(state,now);
   const at = (worker,site) => {
-    if (distance(worker,site) <= 8) return true;
+    if (distance(worker,site) <= development.arrivalRange) return true;
     if (worker.developmentRoute?.x !== site.x || worker.developmentRoute?.y !== site.y) worker.developmentRoute = plan(worker,site);
-    return worker.developmentRoute && followRoute(worker,worker.developmentRoute,100 * movementPerks(state,worker),seconds,state.industry.roads);
+    return worker.developmentRoute && followRoute(worker,worker.developmentRoute,development.stride * movementPerks(state,worker),seconds,state.industry.roads);
   };
   for (const worker of state.workers) {
     if (worker.retirePending && !busy(state,worker)) sendToLodge(state,worker,now);
@@ -170,12 +172,12 @@ export function advanceDevelopment(state, seconds, plan, createWorker, applyAssi
     if (!a || !b || !site) {
       if (a) delete a.pairing;
       if (b) delete b.pairing;
-      adjustStock(state,'provisions',8,nearestHome(state,site ?? HOUSE));
+      adjustStock(state,'provisions',development.pairingProvisions,nearestHome(state,site ?? HOUSE));
       return false;
     }
     const arrived = [a,b].map(worker => at(worker,site)).every(Boolean);
     if (!arrived) return true;
-    job.until ??= state.time + 90000;
+    job.until ??= state.time + development.pairingMs;
     if (job.until > state.time) return true;
     delete a.pairing; delete b.pairing;
     const child = createWorker();
@@ -185,3 +187,5 @@ export function advanceDevelopment(state, seconds, plan, createWorker, applyAssi
     return false;
   });
 }
+
+export { RETIRE_WINDOW };

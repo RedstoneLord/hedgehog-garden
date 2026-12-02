@@ -1,3 +1,4 @@
+import { statDescription } from './discovery-copy.js';
 import { researchUnlocked } from './commission.js';
 import { researchSite, stationLabel } from './research.js';
 import { ResearchStationArt } from './research-screen.jsx';
@@ -149,7 +150,7 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
       </div>
     </div>
     <div className="profile-stats" role="group" aria-label="Характеристики">
-      {Object.entries(STAT_INFO).map(([id, definition]) => <Tooltip key={id} label={definition.label} detail={definition.desc} tap>
+      {Object.entries(STAT_INFO).map(([id, definition]) => <Tooltip key={id} label={definition.label} detail={statDescription(id,jobs)} tap>
         <button type="button" className="profile-stat" data-stat={id} aria-label={`${definition.label} ${worker.stats[id]}`}>
           <ProfileGlyph name={id}/><span>{worker.stats[id]}</span>
         </button>
@@ -159,11 +160,11 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
       const perk = PERKS[key];
       return <section key={key} className="profile-perk" aria-label="Перк">
         <PerkIcon perk={key} className="profile-perk-art"/>
-        <div><h3>{perk.name}</h3><p>{PERK_TIERS.find(tier => tier.id === perk.tier)?.label ?? 'Уникальный'} · {perkDescription(key,jobs)}</p></div>
+        <div><h3>{perk.name}</h3><p>{PERK_TIERS.find(tier => tier.id === perk.tier)?.label ?? 'Уникальный'} · {perkDescription(key,jobs,true)}</p></div>
       </section>;
     })}
     {worker.pendingPerks?.map(key => <section key={key} className="research-card">
-      <h3><PerkIcon perk={key}/> Новый перк · {PERKS[key].name}</h3><p>{perkDescription(key,jobs)}</p>
+      <h3><PerkIcon perk={key}/> Новый перк · {PERKS[key].name}</h3><p>{perkDescription(key,jobs,true)}</p>
       {(perks.length === 3 ? perks : [null]).map(replace => <button key={replace ?? 'empty'} type="button" className="pixel-button mini"
         onClick={() => dispatch('replacePerk',{id:worker.id,earn:key,replace})}>{replace ? `Заменить «${PERKS[replace].name}»` : 'Добавить перк'}</button>)}
     </section>)}

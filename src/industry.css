@@ -1,6 +1,6 @@
 .industry-screen { background: #352c3b; color: #f8e6be; }
 .industry-body { width: min(1100px, 100%); margin: auto; padding: clamp(12px, 3vw, 30px); display: grid; gap: 12px; }
-.industry-tabs, .industry-buttons, .industry-ingredients { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.industry-tabs, .industry-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .industry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 12px; }
 .industry-panel { padding: 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .industry-panel h3 { font-size: 20px; color: #ffe0a3; }
@@ -10,7 +10,107 @@
 .industry-station { display: grid; grid-template-columns: minmax(0, max-content) 1fr auto; gap: 9px; align-items: center; }
 .industry-station small, .industry-board small { color: #dcba91; }
 .industry-details { display: grid; gap: 9px; border-top: 1px solid #9f775f; padding-top: 9px; }
-.industry-recipe { max-width: 360px; }
+.workshop-production, .workshop-catalog {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: clamp(8px,2vw,14px);
+  border: 1px solid #977358;
+  background: #312838;
+}
+.workshop-recipe-heading, .workshop-recipe-heading > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workshop-recipe-heading { justify-content: space-between; flex-wrap: wrap; }
+.workshop-recipe-heading > div > .glyph { width: 36px; height: 36px; }
+.workshop-recipe-heading small, .workshop-stocks small { color: #d3b69e; }
+.workshop-recipe-heading button { min-height: 42px; }
+.workshop-recipe-heading button[aria-expanded=true] { background: #76535d; }
+.workshop-batch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #414739;
+  border-left: 3px solid #abbd77;
+}
+.workshop-stocks, .recipe-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.workshop-stocks > div {
+  min-width: 0;
+  padding: 8px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 6px;
+  border: 1px solid #74545d;
+  background: #3c2d40;
+}
+.workshop-stocks h4 { margin: 0; color: #e6c6a5; font-size: 13px; font-weight: normal; }
+.workshop-stocks ul { margin: 0; padding: 0; width: 100%; list-style: none; }
+.workshop-stocks li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid #6e5260;
+}
+.workshop-stocks li span { display: flex; align-items: center; gap: 5px; }
+.workshop-stocks li small { grid-column: 1 / -1; margin-left: 22px; }
+.workshop-stocks .pixel-button { text-align: left; }
+.recipe-catalog-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; scroll-margin-top: 85px; }
+.recipe-catalog-heading button { min-height: 36px; }
+.recipe-filters { align-items: start; }
+.recipe-filters label, .recipe-filters .game-select { display: grid; margin: 0; gap: 4px; min-width: 0; }
+.recipe-filters input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 8px;
+  font: inherit;
+  color: #ffe6b7;
+  border: 1px solid #c09873;
+  background: #241e2e;
+  color-scheme: dark;
+}
+.recipe-filters input:focus-visible { outline: 2px solid #ffdb8b; outline-offset: -2px; }
+.recipe-filters .game-select-toggle { min-height: 42px; }
+.recipe-filters .game-select-option { min-height: 38px; }
+.recipe-results { font-size: 13px; scroll-margin-top: 85px; }
+.recipe-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,210px),1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recipe-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-content: start;
+  gap: 7px;
+  height: 100%;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #a87b63;
+  box-shadow: inset 0 0 0 2px #332637;
+  color: #ffe0aa;
+  background: #4a3547;
+  text-align: left;
+}
+.recipe-card[aria-current=true] { border-color: #b7c385; background: #444737; }
+.recipe-card:hover { border-color: #ffdb8b; background: #674656; }
+.recipe-card-title { display: flex; align-items: center; gap: 6px; }
+.recipe-card-title strong { flex: 1; overflow-wrap: anywhere; }
+.recipe-card-title .glyph:first-child { width: 27px; height: 27px; }
+.recipe-card-ingredients { display: flex; flex-wrap: wrap; align-content: start; gap: 4px; font-size: 12px; }
+.recipe-card-ingredients span { display: inline-flex; align-items: center; gap: 3px; padding: 3px; background: #2e2534; }
+.recipe-card-ingredients .glyph { width: 13px; height: 13px; }
+.recipe-card-meta { color: #e5c4a4; font-size: 12px; }
+.recipe-pages { display: flex; justify-content: center; align-items: center; gap: 9px; }
+.recipe-pages button { min-height: 40px; }
+@media (max-width: 540px) {
+  .workshop-stocks, .recipe-filters { grid-template-columns: minmax(0,1fr); }
+  .recipe-filters input { font-size: 16px; }
+}
 .industry-good { display: inline-flex; align-items: center; gap: 5px; }
 .warehouse-panel .industry-good .glyph { width: 22px; height: 22px; }
 .industry-panel .shortage { color: #ffb79b; }

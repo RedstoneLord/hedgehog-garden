@@ -1,3 +1,6 @@
+import { BATTERY_CAPACITIES, POWER_BALANCE, POWER_OUTPUT, RESEARCH_REWARDS, SCIENTIST_DELIVERY,
+  WORKER_DEVELOPMENT } from './config.js';
+import { ingredientSources, visibleResearchProjects } from './discovery-copy.js';
 import { PerkIcon } from './perk-art.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Glyph, HedgeSprite } from './art.jsx';
@@ -7,16 +10,19 @@ import { ResourceReceipts } from './resource-receipts.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliveryStatus, scientistDemand, scientistReady } from './commission.js';
 import { trainingCost } from './development.js';
-import { GOODS, stockCount, housingCapacity } from './industry.js';
+import { discoveredGoods, GOODS, RECIPES, stockCount, housingCapacity } from './industry.js';
 import { STAT_INFO } from './orchard.js';
-import { chargeCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchBlocked, researchPointCost, researchSite, researchSites, stationLabel } from './research.js';
+import { chargeCapacity, fuelCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchAvailable, researchBlocked, researchCooldown, researchProgress, researchQuote, researchSite, researchSites, stationLabel } from './research.js';
 import { perkDescription, PERKS, workerPerks } from './perks.js';
 import { availablePerkJobs } from './job-advice.jsx';
 import { workplaces } from './game.js';
+import { correctResearchAnswer } from './research-challenges.js';
+import { ProjectIcon, ResearchStationArt } from './research-art.jsx';
 import './research.css';
 
+export { ResearchStationArt };
+
 const format = new Intl.NumberFormat('ru').format;
-const branchIcons = { agricultural:'seed', electrical:'speed', industry:'table', workforce:'hedge', comfort:'flower', leisure:'coin', shared:'tree' };
 const options = entries => entries.map(([value,label]) => ({ value,label }));
 
 export function ScientistPanel({ state, stall, dispatch }) {
@@ -24,25 +30,26 @@ export function ScientistPanel({ state, stall, dispatch }) {
   if (!commission || commission.stage === 'complete') return null;
   const offered = commission.stage === 'offered';
   const ready = scientistReady(state);
+  const known = new Set(discoveredGoods(state));
   return <section className="pixel-window research-card scientist-card" aria-label="Заказ учёного">
     <header><div className="scientist-portrait"><CustomerPortrait look="scientist"/></div><div>
       <h3>{offered || ready ? 'Учёный' : 'Заказ учёного'}</h3>
-      <p>{offered ? 'Мне нужны образцы со всего хозяйства. Когда соберёшь их, возвращайся сюда. За 25 000 монет помогу открыть лаборатории.'
-        : ready ? 'Все образцы на месте. Пора открывать исследования.'
-          : 'Снабженцы и тракторы привозят образцы в эту лавку. У доставленных ящиков есть отдельное место для приёмки.'}</p>
+      <p>{offered ? `Мне нужны образцы со всего хозяйства. Когда соберёшь их, возвращайся сюда. Последняя часть заказа — ${format(SCIENTIST_PRICE)} монет.`
+        : ready ? 'Все образцы на месте. Осталось завершить заказ.'
+          : 'Образцы принимают в этой лавке. У доставленных ящиков есть отдельное место для приёмки.'}</p>
     </div></header>
     <details open={!offered}><summary>Список образцов</summary>
       <ul className="scientist-goods">{Object.entries(SCIENTIST_GOODS).map(([key, target]) => {
         const {receiving,traveling,pickup,fuel} = scientistDeliveryStatus(state,key);
         return <li key={key}>
-        <Glyph name={GOODS[key].icon}/><span>{GOODS[key].label}</span>
+        <Glyph name={known.has(key) ? GOODS[key].icon : 'lock'}/><span>{known.has(key) ? GOODS[key].label : 'Образец пока неизвестен'}</span>
         <span>{format(commission.bank[key] ?? 0)} / {format(target)}
           {[[traveling,'в пути'],[pickup,'ждёт погрузки'],[fuel,'ждёт топлива'],[receiving,'на приёмке']].map(([amount,label]) =>
             amount > 0 && <small key={label}>+{format(amount)} {label}</small>)}
         </span>
         <small className="scientist-stock">На складе {format(stockCount(state,key))}</small>
         {!offered && scientistDemand(state,key) > 0 && stockCount(state,key) > 0 && <button type="button" className="pixel-button mini" onClick={() => dispatch('supplyScientist',{key})}
-          aria-label={`Сдать со склада: ${GOODS[key].label}`}>Сдать {Math.min(250,scientistDemand(state,key),stockCount(state,key))}</button>}
+          aria-label={`Сдать со склада: ${GOODS[key].label}`}>Сдать {Math.min(SCIENTIST_DELIVERY.manualCargoLimit,scientistDemand(state,key),stockCount(state,key))}</button>}
       </li>;})}</ul>
     </details>
     {offered && <button className="pixel-button" type="button" onClick={() => dispatch('acceptScientist',{stallId:stall.id})}>Принять заказ</button>}
@@ -51,61 +58,126 @@ export function ScientistPanel({ state, stall, dispatch }) {
   </section>;
 }
 
-const center = 326;
-const graphPoints = Object.fromEntries(Object.entries(RESEARCH_BRANCHES).flatMap(([branch], angle) => {
-  const groups = Object.entries(PROJECTS).filter(([,data]) => data[1] === branch);
-  return groups.map(([id,data]) => {
-    const ring = groups.filter(([,project]) => project[2] === data[2]);
-    const slot = ring.findIndex(([key]) => id === key) - (ring.length - 1) / 2;
-    const radians = angle * Math.PI * 2 / 7 - Math.PI / 2 + slot * .27;
-    return [id, { x:center + Math.cos(radians) * (53 + data[2] * 48), y:center + Math.sin(radians) * (53 + data[2] * 48) }];
-  });
-}));
-function ResearchGraph({ state, selected, select }) {
-  return <div className="research-graph" aria-label="Карта исследований">
-    <svg viewBox="0 0 652 652" aria-hidden="true">
-      {[101,149,197,245,293].map(r => <circle key={r} cx={center} cy={center} r={r}/>)}
-      {Object.entries(PROJECTS).flatMap(([id,data]) => (data[3].length ? data[3] : [null]).map(from => {
-        const point = from ? graphPoints[from] : {x:center,y:center};
-        const target = graphPoints[id];
-        return <line key={id + from} x1={point.x} y1={point.y} x2={target.x} y2={target.y} className={hasResearch(state,id) ? 'known' : ''}/>;
-      }))}
-    </svg>
-    <span className="research-root"><Glyph name="table"/></span>
-    {Object.entries(PROJECTS).map(([id,data]) => <Tooltip key={id} label={data[0]} detail={data[7]}>
-      <button type="button" className="research-node" data-branch={data[1]} data-known={hasResearch(state,id)} aria-label={data[0]}
-        aria-pressed={selected === id} style={{left:graphPoints[id].x / 6.52 + '%', top:graphPoints[id].y / 6.52 + '%'}}
-        onClick={() => select(id)}><Glyph name={branchIcons[data[1]]}/></button>
-    </Tooltip>)}
+const formatDuration = ms => {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}`;
+};
+
+function ProjectProgress({ state, project }) {
+  const quote = researchQuote(project);
+  const progress = researchProgress(state,project);
+  const remaining = Math.max(0,quote.time - progress.time);
+  return <div className="project-progress">
+    <div><span>Работа над проектом</span><strong>{format(Math.floor(progress.points))} / {format(quote.points)} ОИ</strong></div>
+    <progress aria-label="Очки проекта" value={progress.points} max={quote.points}/>
+    <div><span>Время исследования</span><strong>{remaining ? `Ещё ${formatDuration(remaining)}` : 'Готово'}</strong></div>
+    <progress aria-label="Время исследования" value={progress.time} max={quote.time}/>
   </div>;
 }
-function ProjectDetails({ state, selected, dispatch }) {
-  const [name,branch,,requires,,coins,materials,description] = PROJECTS[selected];
-  const rp = researchPointCost(state,selected);
-  return <section className="pixel-window research-card">
-    <h3><Glyph name={branchIcons[branch]}/> {name}</h3>
+
+function ResearchCatalog({ state, projects, selected, select, inspect }) {
+  const branch = PROJECTS[selected][1];
+  const rows = projects.filter(([,data]) => data[1] === branch);
+  const tiers = [...new Set(rows.map(([,data]) => data[2]))].sort((a,b) => a-b);
+  return <section className="research-catalog" aria-label="Ветви исследований">
+    <div className="research-branches">
+      {Object.entries(RESEARCH_BRANCHES).map(([id,title]) => {
+        const projectsInBranch = projects.filter(([,data]) => data[1] === id);
+        return projectsInBranch.length > 0 && <button key={id} type="button" className="pixel-button"
+          data-branch={id} aria-pressed={id === branch} onClick={() => {
+            if (branch !== id) select(projectsInBranch.find(([key]) => !hasResearch(state,key))?.[0] ?? projectsInBranch[0][0]);
+          }}>{title}</button>;
+      })}
+    </div>
+    {tiers.map(tier => <div className="research-tier" key={tier}>
+      <h3>Этап {tier}</h3>
+      <div className="research-project-list">
+        {rows.filter(([,data]) => data[2] === tier).map(([id,data]) => {
+          const done = hasResearch(state,id);
+          const active = state.research?.active === id;
+          const progress = researchProgress(state,id);
+          return <button type="button" key={id} className="research-project" data-branch={branch} data-active={active}
+            aria-pressed={selected === id} onClick={() => inspect(id)}>
+            <ProjectIcon project={id}/><span><strong>{data[0]}</strong>
+              <small>{done ? 'Изучено' : active ? 'В работе' : progress.points > 0 || progress.time > 0 ? 'Приостановлено' : 'Доступно'}</small>
+            </span>{done && <Glyph name="check"/>}
+          </button>;
+        })}
+      </div>
+    </div>)}
+  </section>;
+}
+
+function ProjectDetails({ state, projects, selected, select, dispatch, onManual, onFocus }) {
+  const [source, setSource] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [name,,,requires,,,,description] = PROJECTS[selected];
+  const { coins, materials } = researchQuote(selected);
+  const done = hasResearch(state,selected);
+  const active = state.research?.active === selected;
+  const available = researchAvailable(state,selected);
+  const next = projects.filter(([,data]) => data[3].includes(selected));
+  const recipes = Object.keys(RECIPES).filter(key => RECIPES[key].research === selected);
+  return <section className="pixel-window research-card research-project-detail" aria-labelledby="selected-project">
+    <h3 id="selected-project"><ProjectIcon project={selected}/> {name}</h3>
     <p>{description}</p>
-    {Object.entries(RESEARCH_BUILDINGS).filter(([,build]) => build[3] === selected).map(([key,[label,,price]]) =>
-      <p key={key}>{label} · {format(price)} монет за постройку</p>)}
-    {requires.length > 0 && <ul className="research-tags" aria-label="Предыдущие проекты">
-      {requires.map(key => <li key={key} data-enough={hasResearch(state,key)}>{PROJECTS[key][0]}</li>)}
-    </ul>}
-    {hasResearch(state,selected) ? <strong>Изучено</strong> : <>
-      <ul className="research-tags" aria-label="Стоимость">
-        <li data-enough={(state.research?.rp ?? 0) >= rp}>{format(rp)} ОИ</li>
+    {requires.length > 0 && <div className="project-requirements">
+      <strong>Требует</strong>
+      <div>{requires.map(key => <button key={key} type="button" className="pixel-button mini"
+        onClick={() => select(key)}><Glyph name="check"/>{PROJECTS[key][0]}</button>)}</div>
+    </div>}
+    {done ? <p className="project-complete"><Glyph name="check"/> Изучено</p> : <>
+      <ProjectProgress state={state} project={selected}/>
+      <h4>Материалы и оплата при завершении</h4>
+      <ul className="research-tags" aria-label="Стоимость проекта">
         <li data-enough={state.trade.coins >= coins}><Glyph name="coin"/>{format(coins)}</li>
         {Object.entries(materials).map(([key, qty]) => <li key={key} data-enough={stockCount(state,key) >= qty}>
           <Glyph name={GOODS[key].icon}/>{GOODS[key].label} {format(stockCount(state,key))} / {format(qty)}
+          <button type="button" className="pixel-button mini" aria-label={`Где найти: ${GOODS[key].label}`}
+            aria-expanded={source === key} onClick={() => { setSource(source === key ? null : key); setDetail(null); }}>Где найти?</button>
         </li>)}
       </ul>
-      <button type="button" disabled={researchBlocked(state,selected)} className="pixel-button" onClick={() => dispatch('buyResearch',{key:selected})}>Изучить</button>
+      {source && <div className="project-requirements">
+        <strong>{GOODS[detail ?? source].label}</strong>
+        {detail && <button type="button" className="pixel-button mini" onClick={() => setDetail(null)}>К материалу проекта</button>}
+        <ul className="ingredient-sources">{ingredientSources(state,detail ?? source).map(({text,point,ingredients}) => <li key={text}>
+          <span>{text}</span>
+          {ingredients?.map(([key,amount]) => <button key={key} type="button"
+            className="pixel-button mini" onClick={() => setDetail(key)}>{GOODS[key].label} ×{amount}</button>)}
+          {point && <button type="button" className="pixel-button mini" onClick={() => onFocus(point)}>
+            <Glyph name="map"/> На карте
+          </button>}
+        </li>)}</ul>
+      </div>}
+      <div className="research-actions">
+        {available && !active && <button type="button" className="pixel-button" onClick={() => dispatch('selectResearchProject',{key:selected})}>
+          {state.research?.progress?.[selected] ? 'Продолжить исследование' : 'Начать исследование'}
+        </button>}
+        {active && <button type="button" className="pixel-button mini" onClick={onManual}>Ручная работа</button>}
+        <button type="button" disabled={researchBlocked(state,selected)} className="pixel-button"
+          onClick={() => dispatch('buyResearch',{key:selected})}>Завершить</button>
+      </div>
+      {!available && selected === 'biofuel' && <p>Для проекта нужна мастерская.</p>}
     </>}
+    <div className="project-unlocks">
+      {Object.entries(RESEARCH_BUILDINGS).filter(([,build]) => build[3] === selected).map(([key,[label,,price]]) =>
+        <p key={key}><ProjectIcon kind={key}/> {label} · {format(price)} монет</p>)}
+    </div>
+    {recipes.length > 0 && <div className="project-requirements">
+      <strong>Рецепты · {recipes.length}</strong>
+      <ul className="research-tags">{recipes.map(key => <li key={key}><Glyph name={GOODS[key].icon}/>{GOODS[key].label}</li>)}</ul>
+    </div>}
+    {next.length > 0 && <div className="project-requirements"><strong>Открывает путь к</strong>
+      <div>{next.map(([key,data]) => <button className="pixel-button mini" type="button" key={key}
+        onClick={() => select(key)}>{data[0]}</button>)}</div>
+    </div>}
   </section>;
 }
 
 function LabWorkbench({ state, selected }) {
   const completed = state.research?.projects.length ?? 0;
-  const assistant = researchSites(state).find(site => site.assistantProject)?.assistantProject;
+  const assistant = selected === state.research?.active && state.workers.some(worker => worker.workRole === 'researcher'
+    && workerPerks(worker).includes('brightSpark') && researchSite(state,worker.siteId)?.power > 0);
   const material = Object.keys(PROJECTS[selected][6])[0];
   return <div className="lab-workbench pixel-window">
     <svg viewBox="0 0 144 60" shapeRendering="crispEdges" aria-hidden="true">
@@ -125,17 +197,22 @@ function LabWorkbench({ state, selected }) {
       {completed >= 9 && <path fill="#fff2b0" opacity=".3" d="M62 12h19l11 25H51z"/>}
     </svg>
     {material && <span className="lab-specimen" aria-label={GOODS[material].label}><Glyph name={GOODS[material].icon}/></span>}
-    {assistant && <div className="lab-assistant"><HedgeSprite hedge={{quills:0,skin:0,left:true}}/><span>Копия исследует «{PROJECTS[assistant][0]}»</span></div>}
+    {assistant && <div className="lab-assistant"><HedgeSprite hedge={{quills:0,skin:0,left:true}}/><span>Копия помогает с этим проектом</span></div>}
   </div>;
 }
 
-function ChallengeDesk({ state, dispatch, stationId }) {
+function ChallengeDesk({ state, dispatch, stationId, onProjects }) {
   const [difficulty, setDifficulty] = useState(1);
   const [type, setType] = useState('math');
   const [guess, setGuess] = useState('');
   const [feedback, setFeedback] = useState('');
-  const challenge = state.research?.challenge;
   const [hidden, hide] = useState(false);
+  const running = state.research?.challenge;
+  const challenge = running?.stationId === stationId ? running : null;
+  const result = state.research?.challengeResult;
+  const project = state.research?.active;
+  const cooldown = !stationId && researchCooldown(state);
+  const complete = !stationId && project && researchProgress(state,project).points >= researchQuote(project).points;
   useEffect(() => {
     hide(false);
     if (!challenge?.memory) return;
@@ -143,32 +220,56 @@ function ChallengeDesk({ state, dispatch, stationId }) {
     return () => clearTimeout(timer);
   },[challenge?.serial]);
   function submit(answer) {
-    if (String(answer).trim() !== String(challenge.answer)) { setFeedback('Попробуй ещё раз.'); return; }
-    dispatch('solveChallenge',{guess:answer});
+    if (!String(answer).trim()) return;
+    if (stationId && !correctResearchAnswer(challenge,answer)) { setFeedback('Попробуй ещё раз.'); return; }
+    dispatch('solveChallenge',{guess:answer, serial:challenge.serial});
     setGuess('');
     setFeedback('');
   }
-  const variants = [['math','Задача'],['logic','Последовательность'],['quiz','Вопрос']];
+  const variants = [
+    ['math',!stationId && difficulty === 3 ? 'Определитель 3×3' : 'Математика'],
+    ['logic',stationId ? 'Последовательность' : difficulty === 3 ? 'Угол касательной' : 'Логика'],
+    ['quiz','Эрудиция'],
+  ];
   if (stationId && hasResearch(state,'games')) variants.push(['memory','Память']);
   return <section className="pixel-window research-card challenge-desk">
     <h3 className="receipt-anchor">{stationId ? 'Игровой стол' : 'Ручное исследование'}
       {!stationId && <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === 'manual-research')} className="panel-receipts"/>}
     </h3>
+    {!stationId && (project ? <><h4><ProjectIcon project={project}/>{PROJECTS[project][0]}</h4><ProjectProgress state={state} project={project}/></>
+      : <><p>Выбери проект, чтобы начать ручную работу.</p><button type="button" className="pixel-button" onClick={onProjects}>К проектам</button></>)}
     {challenge ? <>
-      <p className="challenge-question">{challenge.memory && hidden ? "Введи запомненные цифры" : challenge.text}</p>
-      {challenge.values ? <div className="research-actions">{challenge.values.map(value => <button type="button" key={value} className="pixel-button" onClick={() => submit(value)}>{value}</button>)}</div>
+      <div className="challenge-question">
+        <p>{challenge.memory && hidden ? 'Введи запомненные цифры' : challenge.text}</p>
+        {challenge.matrix && <table className="challenge-matrix" aria-label="Матрица три на три"><tbody>
+          {challenge.matrix.map((row,index) => <tr key={index}>{row.map((value,column) => <td key={column}>{value}</td>)}</tr>)}
+        </tbody></table>}
+        {challenge.formula && <div className="challenge-formula">{challenge.formula}</div>}
+        {challenge.hint && <small>{challenge.hint}</small>}
+      </div>
+      {challenge.values ? <div className="research-actions challenge-answers">{challenge.values.map(value => <button type="button" key={value} className="pixel-button" onClick={() => submit(value)}>{value}</button>)}</div>
         : <form className="research-actions" onSubmit={event => { event.preventDefault(); submit(guess); }}>
-          <input disabled={challenge.memory && !hidden} aria-label="Ответ" value={guess} inputMode="numeric" onChange={event => setGuess(event.target.value)}/>
-          <button className="pixel-button" type="submit" disabled={challenge.memory && !hidden}>Ответить</button>
+          <input disabled={challenge.memory && !hidden} aria-label="Ответ" autoComplete="off" value={guess} onChange={event => setGuess(event.target.value)}/>
+          <button className="pixel-button" type="submit" disabled={challenge.memory && !hidden || !guess.trim()}>Ответить</button>
         </form>}
-      <button className="pixel-button mini" type="button" onClick={() => { dispatch('abandonChallenge'); setFeedback(''); }}>Оставить задачу</button>
-    </> : <>
-      <p>{stationId ? 'Реши задачу и получи монеты.' : 'Решай задачи, чтобы получать очки исследований. Для этого питание не требуется.'}</p>
-      <GameSelect label="Задание" value={type} options={options(variants)} onChange={setType}/>
-      <GameSelect label="Сложность" value={difficulty} options={options([[1,'Лёгкая · 4 ОИ'],[2,'Средняя · 7 ОИ'],[3,'Высокая · 10 ОИ']].map(([value,label]) => [value,stationId ? label.replace(/\d+ ОИ/, `${[0,12,21,30][value]} монет`) : label]))} onChange={setDifficulty}/>
-      <button className="pixel-button" type="button" onClick={() => { setFeedback(''); dispatch('startChallenge',{type,difficulty,stationId}); }}>Начать</button>
+      {challenge.attempts > 0 && <p role="status">Неверно. Осталось попыток: {RESEARCH_REWARDS.manualAttempts - challenge.attempts}.</p>}
+      <button className="pixel-button mini" type="button" onClick={() => { dispatch('abandonChallenge'); setFeedback(''); setGuess(''); }}>Оставить задачу</button>
+    </> : (stationId || project) && <>
+      {complete ? <><p>Очки собраны. Осталось проверить время и запасы.</p><button className="pixel-button" type="button" onClick={onProjects}>К проекту</button></> : <>
+        <GameSelect label="Сложность" value={difficulty} options={options(['Лёгкая','Средняя','Высокая'].map((label,index) => {
+          const value = index + 1;
+          return [value,`${label} · ${stationId ? `${RESEARCH_REWARDS.leisureCoins[value]} монет` : `${RESEARCH_REWARDS.manualRP[value]} ОИ`}`];
+        }))} onChange={setDifficulty}/>
+        <GameSelect label="Задание" value={type} options={options(variants)} onChange={setType}/>
+        <button className="pixel-button" type="button" disabled={Boolean(cooldown || running)}
+          onClick={() => { setFeedback(''); dispatch('startChallenge',{type,difficulty,stationId}); }}>Начать</button>
+        {cooldown > 0 && <p>Следующая задача через {formatDuration(cooldown)}.</p>}
+        {running && <p>Сначала закончи открытую задачу.</p>}
+      </>}
     </>}
     {feedback && <p role="status">{feedback}</p>}
+    {!challenge && result && result.stationId === stationId && result.project === (stationId ? undefined : project) && result.kind !== 'abandoned'
+      && <p role="status">{result.kind === 'correct' ? `Верно! +${format(result.amount)} ${stationId ? 'монет' : 'ОИ'}` : 'Попытки закончились.'}</p>}
   </section>;
 }
 
@@ -182,12 +283,6 @@ export function LodgePanel({ state, dispatch, guided }) {
     </div>)}
     {state.lodge.names.length > 0 && <p>На отдыхе · {state.lodge.names.join(', ')}</p>}
   </details>;
-}
-
-export function ResearchStationArt({ kind, active }) {
-  const base = RESEARCH_BUILDINGS[kind];
-  if (!base) return null;
-  return <div aria-hidden="true" className="research-building-art" data-kind={kind} data-active={Boolean(active)}><i/><i/><Glyph name={base[1]}/></div>;
 }
 
 function StationActions({ state, site, dispatch }) {
@@ -207,15 +302,15 @@ function StationActions({ state, site, dispatch }) {
     <GameSelect label="Топливо" value={site.fuel} options={options(Object.keys(FUELS).filter(key => key !== 'biofuel' || hasResearch(state,key)).map(key => [key,GOODS[key].label]))}
       onChange={key => send('selectFuel',{key})}/>
     <p>{site.broken ? 'Требуется ремонт' : site.output ? `Выдаёт ${site.output.toFixed(1)} ед.` : site.stock[site.fuel] || site.residual?.[site.fuel] ? 'Ожидает нагрузки' : 'Нет топлива'} · В буфере {site.stock[site.fuel] ?? 0}</p>
-    <div className="research-actions"><button className="pixel-button" type="button" disabled={!stockCount(state,site.fuel) || (site.stock[site.fuel] ?? 0) >= (hasResearch(state,'controls') ? 32 : 24)}
+    <div className="research-actions"><button className="pixel-button" type="button" disabled={!stockCount(state,site.fuel) || (site.stock[site.fuel] ?? 0) >= fuelCapacity(state)}
       onClick={() => send('carryFuel')}>Принести топливо</button>
-      {site.broken && <button className="pixel-button" type="button" disabled={stockCount(state,'coal') < (hasResearch(state,'controls') ? 4 : 8)}
-        onClick={() => send('repairGenerator')}>Ремонт · {hasResearch(state,'controls') ? 4 : 8} угля</button>}
+      {site.broken && <button className="pixel-button" type="button" disabled={stockCount(state,'coal') < (hasResearch(state,'controls') ? POWER_BALANCE.controlsCoalRepair : POWER_BALANCE.coalRepair)}
+        onClick={() => send('repairGenerator')}>Ремонт · {hasResearch(state,'controls') ? POWER_BALANCE.controlsCoalRepair : POWER_BALANCE.coalRepair} угля</button>}
     </div>
   </>;
   if (site.kind === 'chance') {
     const outcome = state.research?.chance;
-    return <><p>Шанс выигрыша 46%. При выигрыше получишь свою ставку и столько же сверху.</p><div className="research-actions">{[10,25,50].map(stake => <button className="pixel-button" type="button" key={stake}
+    return <><p>Шанс выигрыша {RESEARCH_REWARDS.chanceWinPercent}%. При выигрыше получишь свою ставку и столько же сверху.</p><div className="research-actions">{RESEARCH_REWARDS.stakes.map(stake => <button className="pixel-button" type="button" key={stake}
       disabled={state.trade.coins < stake} onClick={() => send('playChance',{stake})}><Glyph name="coin"/>{stake}</button>)}</div>
       {outcome?.id === site.id && <p role="status">{outcome.won ? 'Выигрыш +' : 'Проигрыш −'}{outcome.stake}</p>}</>;
   }
@@ -233,15 +328,15 @@ function StationActions({ state, site, dispatch }) {
     {site.kind === 'mating' && <>
       <GameSelect label="Второй родитель" value={partner} options={workers.filter(item => item.value !== workerId)} onChange={setPartner}/>
       <button type="button" className="pixel-button" disabled={!worker || !partner || partner === workerId || busy(worker) || workers.find(item => item.value === partner)?.disabled
-        || state.workers.length + (state.pairingJobs?.length ?? 0) >= housingCapacity(state) || stockCount(state,'provisions') < 8}
-        onClick={() => dispatch('startPairing',{siteId:site.id,first:workerId,second:partner})}>Подготовить домик · 8 пайков</button>
+        || state.workers.length + (state.pairingJobs?.length ?? 0) >= housingCapacity(state) || stockCount(state,'provisions') < WORKER_DEVELOPMENT.pairingProvisions}
+        onClick={() => dispatch('startPairing',{siteId:site.id,first:workerId,second:partner})}>Подготовить домик · {WORKER_DEVELOPMENT.pairingProvisions} пайков</button>
     </>}
     {site.kind === 'wardrobe' && (worker?.wardrobe ? <div className="research-actions wardrobe-choices">
       {worker.wardrobe.map((look,index) => <button key={index} className="pixel-button" type="button" aria-label={`Выбрать образ ${index+1}`}
         onClick={() => dispatch('applyWardrobe',{id:workerId,index})}><HedgeSprite hedge={{...worker,...look}}/></button>)}
       <button className="pixel-button" type="button" onClick={() => dispatch('applyWardrobe',{id:workerId,index:-1})}>Оставить прежний образ</button>
-    </div> : <button className="pixel-button" type="button" disabled={!worker || state.trade.coins < 40}
-      onClick={() => dispatch('previewWardrobe',{id:workerId,siteId:site.id})}>Три новых образа · 40 монет</button>)}
+    </div> : <button className="pixel-button" type="button" disabled={!worker || state.trade.coins < WORKER_DEVELOPMENT.wardrobePrice}
+      onClick={() => dispatch('previewWardrobe',{id:workerId,siteId:site.id})}>Новые образы ({WORKER_DEVELOPMENT.wardrobePreviews}) · {WORKER_DEVELOPMENT.wardrobePrice} монет</button>)}
   </>;
 }
 
@@ -254,7 +349,7 @@ export function PerkReveal({ state, event, dispatch }) {
     <div className="perk-award-hedge">{worker && <HedgeSprite hedge={worker}/>}</div>
     <h2>{event.name ?? worker?.name} ЗАРАБОТАЛ ПЕРК «{perk.name.toUpperCase()}»!</h2>
     <PerkIcon perk={event.perk} className="perk-award-icon"/>
-    <p>{perkDescription(event.perk,availablePerkJobs(state,workplaces(state)))}</p>
+    <p>{perkDescription(event.perk,availablePerkJobs(state,workplaces(state)),true)}</p>
     {worker?.pendingPerks?.includes(event.perk) && <div className="research-actions">
       {workerPerks(worker).map(key => <button key={key} type="button" className="pixel-button"
         onClick={() => dispatch('replacePerk',{id:worker.id,earn:event.perk,replace:key})}><PerkIcon perk={key}/> Заменить «{PERKS[key].name}»</button>)}
@@ -265,17 +360,17 @@ export function PerkReveal({ state, event, dispatch }) {
 
 const buildingDescriptions = {
   lab:'Ручные задачи доступны сразу. Ёжику-исследователю нужно питание.',
-  generator:'Мощность 12. Работает на угле, топливе или биотопливе.',
+  generator:state => `Мощность ${POWER_OUTPUT.generator}. Работает на угле и топливе${hasResearch(state,'biofuel') ? ', а также на биотопливе' : ''}.`,
   pole:'Соединяет сеть и подключает постройки рядом.',
-  battery:'Запасает до 130 единиц энергии.',
-  wheel:'Мощность 7. Ставится на берегу реки.',
-  turbine:'Мощность 9. Для установки нужно открытое место за пределами леса.',
-  pump:'Поливает ягоды и пшеницу в радиусе 155 шагов.',
+  battery:`Запасает до ${BATTERY_CAPACITIES.battery} единиц энергии.`,
+  wheel:`Мощность ${POWER_OUTPUT.wheel}. Ставится на берегу реки.`,
+  turbine:`Мощность ${POWER_OUTPUT.turbine}. Для установки нужно открытое место за пределами леса.`,
+  pump:state => `Поливает посевы в радиусе ${hasResearch(state,'wideSpray') ? POWER_BALANCE.widePumpRadius : POWER_BALANCE.pumpRadius} шагов.`,
   trainer:'Учит ёжиков по одному показателю за курс.',
   mating:'В домике появляется потомство. Нужно свободное место в жилье.',
   wardrobe:'Предлагает три новых образа.',
   puzzle:'За решённые задачи выдаёт монеты.',
-  chance:'Ставки в игровых монетах. Шанс выигрыша 46%.',
+  chance:`Ставки в игровых монетах. Шанс выигрыша ${RESEARCH_REWARDS.chanceWinPercent}%.`,
   bench:'Украшение для сада.', gardenPath:'Декоративное покрытие.', gardenFence:'Короткая декоративная секция ограды.', flowers:'Украшение для сада.',
   sign:'Привлекает покупателей в ближайшие лавки.',
   shelter:'Ускоряет работу ёжиков поблизости.',
@@ -290,8 +385,9 @@ const buildingCategory = key => ['generator','pole','battery','wheel','turbine',
 
 export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild, onFocus }) {
   const dialog = useRef(null);
+  const details = useRef(null);
   const [tab, setTab] = useState(initialSite ? 'stations' : 'tree');
-  const [selected, setSelected] = useState('electricity');
+  const [projectId, setSelected] = useState(state.research?.active ?? 'electricity');
   const [siteId, setSite] = useState(initialSite);
   const [buildGroup, setBuildGroup] = useState('all');
   useEffect(() => {
@@ -300,13 +396,31 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
     return () => { if (element.open) element.close(); };
   },[]);
   const sites = researchSites(state);
+  const active = state.research?.active;
   const station = researchSite(state,siteId);
   const electricity = hasResearch(state,'electricity');
+  const projects = visibleResearchProjects(state);
+  const selected = projects.some(([id]) => id === projectId) ? projectId : projects[0]?.[0];
+  const buildings = Object.entries(RESEARCH_BUILDINGS).filter(([,data]) => !data[3] || hasResearch(state,data[3]));
+  const groups = [['grid', electricity ? 'Питание и полив' : 'Полив'],['facilities','Рабочие постройки'],['decoration','Декор и досуг']]
+    .filter(([group]) => buildings.some(([key]) => buildingCategory(key) === group));
+  const category = groups.some(([group]) => group === buildGroup) ? buildGroup : 'all';
   const net = station && powerNetworks(state).find(net => net.nodes.includes(station) || net.consumers.includes(station));
+  function inspectProject(key) {
+    setSelected(key);
+    if (matchMedia('(max-width:700px)').matches) requestAnimationFrame(() =>
+      details.current?.scrollIntoView({ block:'start' }));
+  }
+  function projectTab() {
+    if (active) setSelected(active);
+    setTab('tree');
+  }
   return <dialog ref={dialog} className="game-screen research-screen" aria-labelledby="research-title" onCancel={event => {event.preventDefault(); onClose();}}>
     <header className="screen-header research-header">
       <h2 id="research-title"><span className="research-emblem"><Glyph name="flask"/></span> Исследования</h2>
-      <p><span><Glyph name="flask"/> {format(state.research?.rp ?? 0)} ОИ</span><span><Glyph name="coin"/> {format(state.trade.coins)}</span></p>
+      <p>{active && <button type="button" className="pixel-button mini research-active" onClick={projectTab}>
+        <ProjectIcon project={active}/> {PROJECTS[active][0]} · {Math.floor(researchProgress(state,active).points)}/{researchQuote(active).points} ОИ</button>}
+        <span><Glyph name="coin"/> {format(state.trade.coins)}</span></p>
       <button type="button" className="pixel-button" onClick={onClose}><Glyph name="back"/> Карта</button>
     </header>
     <div className="research-body">
@@ -315,20 +429,21 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
           ...(sites.length ? [['stations','Постройки','house']] : [])].map(([key,label,icon]) =>
           <button className="pixel-button" type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}><Glyph name={icon}/>{label}</button>)}
       </nav>
-      {tab === 'tree' && <div className="research-layout">
-        <ResearchGraph state={state} selected={selected} select={setSelected}/>
-        <div><LabWorkbench state={state} selected={selected}/><GameSelect label="Проект" value={selected} options={options(Object.entries(PROJECTS).map(([id,data]) => [id,`${RESEARCH_BRANCHES[data[1]]} · ${data[0]}`]))} onChange={setSelected}/>
-          <ProjectDetails state={state} selected={selected} dispatch={dispatch}/></div>
-      </div>}
-      {tab === 'manual' && <ChallengeDesk state={state} dispatch={dispatch}/>}
+      {tab === 'tree' && (selected ? <div className="research-layout research-projects">
+        <ResearchCatalog state={state} projects={projects} selected={selected} select={setSelected} inspect={inspectProject}/>
+        <div className="research-project-side" ref={details}>
+          <ProjectDetails key={selected} state={state} projects={projects} selected={selected} select={setSelected}
+            dispatch={dispatch} onManual={() => setTab('manual')} onFocus={onFocus}/>
+          <LabWorkbench state={state} selected={selected}/>
+        </div>
+      </div> : <p>Нет доступных проектов.</p>)}
+      {tab === 'manual' && <ChallengeDesk state={state} dispatch={dispatch} onProjects={projectTab}/>}
       {tab === 'build' && <>
-        <GameSelect label="Категория построек" value={buildGroup} onChange={setBuildGroup}
-          options={options([['all','Все'],['grid','Питание и полив'],['facilities','Исследования и обучение'],['decoration','Декор и досуг']])}/>
-        <div className="industry-grid">{Object.entries(RESEARCH_BUILDINGS).filter(([key,data]) => (!data[3] || hasResearch(state,data[3]))
-          && (buildGroup === 'all' || buildingCategory(key) === buildGroup)).map(([key,[name,,price]]) =>
+        {groups.length > 1 && <GameSelect label="Категория построек" value={category} onChange={setBuildGroup} options={options([['all','Все'],...groups])}/>}
+        <div className="industry-grid">{buildings.filter(([key]) => category === 'all' || buildingCategory(key) === category).map(([key,[name,,price]]) =>
           <section key={key} className="pixel-window research-card research-build-card"><ResearchStationArt kind={key}/><h3>{name}</h3>
-            <p>{buildingDescriptions[key]}</p>
-            {key === 'pump' && !electricity && <p>После монтажа подключи насос к сети.</p>}
+            <p>{typeof buildingDescriptions[key] === 'function' ? buildingDescriptions[key](state) : buildingDescriptions[key]}</p>
+
             <button type="button" className="pixel-button" disabled={state.trade.coins < price} onClick={() => onBuild(key)}>Поставить · {format(price)} монет</button>
           </section>)}</div>
       </>}
@@ -343,10 +458,11 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
           <h3 className="receipt-anchor">{stationLabel(station)}
             <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === station.id)} className="panel-receipts"/>
           </h3>
-          {['lab','pump','lamp'].includes(station.kind) && <p>{net ? `Питание · ${Math.round((station.power ?? 0) * 100)}%` : 'Вне зоны сети'}</p>}
+          {electricity && ['lab','pump','lamp'].includes(station.kind) && <p>{net ? `Питание · ${Math.round((station.power ?? 0) * 100)}%` : 'Вне зоны сети'}</p>}
           {chargeCapacity(station) > 0 && <p>Заряд · {Math.floor(station.charge ?? 0)} / {chargeCapacity(station)}</p>}
           {hasResearch(state,'metering') && net && <p>Сеть · {net.nodes.length} узл. · Запрос {net.nodes[0].grid?.demand ?? 0} ед. · Доступно {Math.round(net.nodes[0].grid?.supply ?? 0)} ед.</p>}
-          {station.kind === 'lab' && <p>Назначь исследователя в профиле ёжика и подключи лабораторию к сети.</p>}
+          {station.kind === 'lab' && <p>{electricity && 'Подключи лабораторию к сети и назначь исследователя. Он будет работать над выбранным проектом. '}
+            У материалов в карточках проектов есть подсказки «Где найти?». Часть образцов привозят из экспедиций.</p>}
           <div className="research-actions"><button type="button" className="pixel-button mini" onClick={() => onFocus(station)}>Показать на карте</button></div>
           <StationActions state={state} site={station} dispatch={dispatch}/>
         </section>}

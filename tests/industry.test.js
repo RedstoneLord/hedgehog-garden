@@ -24,6 +24,35 @@ function ready() {
 
 const build = (state, kind, point) => act(state, 'buildIndustry', { kind, point });
 
+test('Дальний рейс gives a global courier distinct loads for multiple destinations from one pickup', () => {
+  const initial = act(build(act(ready(),'unlockProduction'),'workshop',workshop),'placeMarket',{point:roadStall});
+  const [shop] = initial.industry.workshops;
+  const [stall] = initial.trade.stalls;
+  shop.level = 3;
+  stall.customers.push({ phase:'queue', order:{ accepted:true, berries:100 } });
+  adjustStock(initial,'berries',120);
+  const [worker] = initial.workers;
+  Object.assign(worker,{ ...HOUSE, siteId:'freight-network', workRole:'courier', perk:null, perks:[] });
+  worker.stats.strength = 5;
+
+  const ordinary = structuredClone(initial);
+  advanceIndustry(ordinary,.1,()=>{});
+  const single = ordinary.workers[0].freight;
+  assert.ok(single.loaded);
+  assert.equal(single.more.length,0);
+
+  worker.perks = ['longHauler'];
+  advanceIndustry(initial,.1,()=>{});
+  const combined = worker.freight;
+  assert.ok(combined.loaded);
+  const loads = [combined,...combined.more];
+  assert.deepEqual(new Set(loads.map(load => load.item)),new Set(['apples','berries']));
+  assert.deepEqual(new Set(loads.map(load => load.to)),new Set([shop.id,`stall:${stall.id}`]));
+  assert.ok(loads.every(load => load.source === 'house'));
+  assert.ok(loads.find(load => load.item === single.item).amount > single.amount);
+  assert.equal(loads.find(load => load.item === 'berries').amount,41);
+});
+
 test('a scientist pickup reserves only its share and an idle factory gets the next load', () => {
   let state = build(act(ready(),'unlockProduction'),'workshop',workshop);
   state = act(state,'placeMarket',{point:roadStall});

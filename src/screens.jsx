@@ -1,3 +1,4 @@
+import { upgradeDescription, upgradeIcon } from './discovery-copy.js';
 import { useEffect, useRef, useState } from 'react';
 import { Glyph, HedgeSprite } from './art.jsx';
 import { BALANCE, GUIDE, nextLevelXp, potatoAvailable, UPGRADES, upgradeStatus, visibleUpgrades } from './game.js';
@@ -70,11 +71,11 @@ function TreeDiagram({ state, visible, selected, onSelect, onFocusNode }) {
       const point = graph[id];
       const root = id === 'root';
       const label = root ? 'Картошка' : UPGRADES[id].name;
-      return <Tooltip key={id} label={label} detail={UPGRADES[id]?.desc}><button type="button" aria-label={label} aria-pressed={selected === id}
+      return <Tooltip key={id} label={label} detail={upgradeDescription(state,id)}><button type="button" aria-label={label} aria-pressed={selected === id}
         className={`tree-diamond ${point.branch} ${status(id)}`} onClick={event => onSelect(event, id)}
         onFocus={event => onFocusNode(event, point)}
         style={{ left: `${100 * point.x / graphWidth}%`, top: `${100 * point.y / graphHeight}%` }}>
-        {root ? <HedgeSprite hedge={GUIDE}/> : <Glyph name={UPGRADES[id].icon}/>}
+        {root ? <HedgeSprite hedge={GUIDE}/> : <Glyph name={upgradeIcon(state,id)}/>}
       </button></Tooltip>;
     })}
   </div>;
@@ -110,10 +111,10 @@ function UpgradeDetails({ state, selected, dispatch }) {
   </aside>;
   const status = upgradeStatus(state, selected);
   return <aside className={`tree-detail pixel-window ${graph[selected].branch}`} aria-live="polite">
-    <div className="tree-detail-icon"><Glyph name={item.icon}/></div>
+    <div className="tree-detail-icon"><Glyph name={upgradeIcon(state,selected)}/></div>
     <p className="branch-name">{branches[graph[selected].branch]}</p>
     <h3>{item.name}</h3>
-    <p>{item.desc}</p>
+    <p>{upgradeDescription(state,selected)}</p>
     {status === 'pending' && <p className="upgrade-shortfall">Не хватает {number.format(item.cost - state.xp)} ОП.</p>}
     {status === 'done' ? <p className="upgrade-complete"><Glyph name="check"/> Открыто</p>
       : <button type="button" className="pixel-button buy-button" disabled={status !== 'ready'} onClick={() => dispatch('upgrade', { id: selected })}>

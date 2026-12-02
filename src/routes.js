@@ -1,9 +1,10 @@
+import { PATH_BALANCE } from './config.js';
 import { fenceSegments, PIXEL, terrainKind, TRADE_ROADS, WORLD } from './terrain.js';
 
 const CELL = 24;
 const columns = WORLD.width / CELL;
 const rows = WORLD.height / CELL;
-const roadSpeed = 1.42;
+const { roadSpeed, pavedSpeed } = PATH_BALANCE;
 const steps = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
 const surface = new Uint8Array(columns * rows);
 const edges = new Map();
@@ -62,7 +63,7 @@ function nearestRoad(point) {
   const key = pointKey(point);
   if (roadAccess.has(key)) return roadAccess.get(key);
   let nearest = null;
-  let best = 540;
+  let best = PATH_BALANCE.roadSearchRange;
   for (const segment of roadSegments) {
     const { a, b } = segment;
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -83,7 +84,7 @@ function roadTrip(from, to, direct) {
   const pending = [];
   const costs = new Map();
   const previous = new Map();
-  const limit = direct * 1.18;
+  const limit = direct * PATH_BALANCE.shortcutCost;
   let best = limit;
   let finish = null;
   let useSameSegment = false;
@@ -202,10 +203,10 @@ function baseRoute(from, to) {
   if (cache.has(key)) return cache.get(key);
   const destination = { x: to.x, y: to.y };
   const direct = lineCost(from, destination);
-  if (distance(from, destination) < 72 && Number.isFinite(direct)) {
+  if (distance(from, destination) < PATH_BALANCE.directRange && Number.isFinite(direct)) {
     return remember(cache, key, { cost: direct, points: [destination] });
   }
-  const road = distance(from, destination) >= 144 && roadTrip(from, destination, direct);
+  const road = distance(from, destination) >= PATH_BALANCE.roadTripRange && roadTrip(from, destination, direct);
   if (road) return remember(cache, key, road);
   const targets = new Map(connect(to).map(({ id, cost }) => [id, cost]));
   const pending = [];
@@ -280,9 +281,9 @@ export function findRoute(from, to, roads = []) {
     const entry = projectRoad(from, road);
     const exit = projectRoad(to, road);
     const a = distance(from, entry), b = distance(to, exit);
-    if (a > 600 || b > 600) continue;
-    const travel = distance(entry, exit) / (road.level === 2 ? 1.85 : roadSpeed);
-    if (a / 1.85 + b / 1.85 + travel >= best.cost) continue;
+    if (a > PATH_BALANCE.customRoadSearchRange || b > PATH_BALANCE.customRoadSearchRange) continue;
+    const travel = distance(entry, exit) / (road.level === 2 ? pavedSpeed : roadSpeed);
+    if (a / pavedSpeed + b / pavedSpeed + travel >= best.cost) continue;
     const enter = baseRoute(from, entry), leave = baseRoute(exit, to);
     if (!enter || !leave) continue;
     const cost = enter.cost + travel + leave.cost;
@@ -299,8 +300,8 @@ export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
   while (remaining > 0 && route.index < route.points.length) {
     const point = route.points[route.index];
     const length = distance(actor, point);
-    const custom = roads.reduce((level, road) => roadGap(road, actor) < 16 ? Math.max(level, road.level) : level, 0);
-    const multiplier = custom === 2 ? 1.85 : custom === 1 || terrainKind(actor) === 'road' ? roadSpeed : 1;
+    const custom = roads.reduce((level, road) => roadGap(road, actor) < PATH_BALANCE.customRoadHalfWidth ? Math.max(level, road.level) : level, 0);
+    const multiplier = custom === 2 ? pavedSpeed : custom === 1 || terrainKind(actor) === 'road' ? roadSpeed : 1;
     const travel = Math.min(length, remaining * multiplier);
     if (travel) {
       onMove?.(travel / multiplier / speed);
@@ -326,7 +327,7 @@ export function routeTo(actor, target, planned, roads = []) {
   return planned ? { points: planned.points.map(({ x, y }) => ({ x, y })), index: 0, x: target.x, y: target.y } : null;
 }
 
-const MAX_DRIVEWAY = 230;
+const MAX_DRIVEWAY = PATH_BALANCE.freightDriveway;
 let freightNetwork;
 
 function freightGraph(roads) {
@@ -373,7 +374,7 @@ function freightGraph(roads) {
     }
   }
   for (const segment of split) {
-    segment.speed = segment.level === 2 ? 1.85 : roadSpeed;
+    segment.speed = segment.level === 2 ? pavedSpeed : roadSpeed;
     segment.stops = [...new Set(segment.stops)].sort((a, b) => distance(segment.from, a) - distance(segment.from, b));
     for (let i = 1; i < segment.stops.length; i++) {
       const from = segment.stops[i - 1], to = segment.stops[i];
@@ -482,7 +483,7 @@ export function findGardenRoute(from, to, roads, plots) {
       return { points:points.reverse(), cost:priority };
     }
     for (let next=1; next<nodes.length; next++) {
-      if (next === id || scores[id] + distance(nodes[id],nodes[next]) / 1.85 >= scores[next]
+      if (next === id || scores[id] + distance(nodes[id],nodes[next]) / pavedSpeed >= scores[next]
         || !clear(nodes[id],nodes[next])) continue;
       const cost = scores[id] + lineCost(nodes[id],nodes[next]);
       if (cost >= scores[next]) continue;

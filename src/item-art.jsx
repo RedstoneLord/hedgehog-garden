@@ -1,4 +1,50 @@
 const shapes = {
+  copper: [
+    ['#50303a','M2 7h3V4h5v2h4v3h1v4H2v-2H1V8h1z'],
+    ['#b56341','M3 8h3V5h3v2h4v3h1v2H3z'],
+    ['#f4af72','M6 5h3v2H6zM3 8h6v1H3zM10 8h3v2h-3z'],
+  ],
+  clay: [
+    ['#582f39','M3 6h3V4h5v2h2v2h2v6H2v-3H1V8h2z'],
+    ['#ad654e','M3 8h3V5h5v2h2v2h1v4H3v-2H2V9h1z'],
+    ['#d99571','M4 8h2V6h4v2h2v2H4zM5 11h5v1H5z'],
+  ],
+  quartz: [
+    ['#3b4366','M7 1h3l3 3v6h2v4H2v-3H1V8l3-3h3z'],
+    ['#8186ae','M8 2h2l2 2v7h2v2H3v-2H2V8l2-2h4z'],
+    ['#e1e6fa','M9 2h1l1 2v6H8V4zM3 8l2-2h1v4H3z'],
+    ['#b7b9d8','M7 7h1v4h3v2H6v-2h1z'],
+  ],
+  copperWire: [
+    ['#502e3a','M4 2h8v2h2v8h-3v2H3v-2H1V9h2V4h1z'],
+    ['#bc6643','M4 4h8v7h-2v2H4v-2H2v-1h2z'],
+    ['#fac784','M6 5h4v1H6zm-1 2h6v1H5zm0 2h6v1H5zm0 2h4v1H5z'],
+  ],
+  bushings: [
+    ['#573d46','M4 3h7v3h2v2h2v5H7v1H2v-2H1V8h2V5h1z'],
+    ['#d39b7c','M5 4h5v6H8v2H3V8h1V6h1zM10 8h3v1h1v3h-4z'],
+    ['#f5d6a5','M5 5h5v2H5zM4 8h4v1H4zM11 9h3v1h-3z'],
+    ['#714753','M6 5h2v1H6zM11 9h1v1h-1z'],
+  ],
+  tubes: [
+    ['#394355','M2 1h6v2H7v8H6v2H2v-2H1V3h1zM9 3h6v2h-1v9h-1v1H9v-2H8V5h1z'],
+    ['#bae6db','M2 2h5v1H6v8H5v1H3v-1H2zM9 4h5v1h-1v9h-3v-1H9z'],
+    ['#639792','M3 7h2v4H3zm7 2h2v4h-2z'],
+    ['#f6fff1','M3 4h1v5H3zm7 2h1v5h-1z'],
+  ],
+  terminals: [
+    ['#40414b','M1 6h2V3h10v3h2v7H1z'],
+    ['#827c74','M2 7h12v5H2z'],
+    ['#bc9c66','M4 4h3v5H4zm5 0h3v5H9z'],
+    ['#f5da99','M4 4h3v2H4zm5 0h3v2H9z'],
+    ['#594b49','M4 10h3v1H4zm5 0h3v1H9z'],
+  ],
+  waterFilter: [
+    ['#263e4d','M3 2h10v2h2v3h-2v4h-2v3H5v-3H3V7H1V4h2z'],
+    ['#79b6b0','M4 3h8v2h2v1h-2v4h-2v3H6v-3H4V6H2V5h2z'],
+    ['#385f71','M5 6h6v2H5zm1 3h4v2H6z'],
+    ['#c5eadd','M5 4h6v1H5zm1 8h3v1H6z'],
+  ],
   potato: [
     ['#503630','M2 7h2V5h3V3h5v2h3v4h1v3h-3v2H5v-1H1V8h1z'],
     ['#bb8656','M3 8h3V5h6v2h2v5h-4v1H5v-1H2V9h1z'],

@@ -1,6 +1,7 @@
+import { MARKET_BALANCE } from './config.js';
 import { incomingGoods } from './industry.js';
 
-export const stallCapacity = stall => 240 + stall.levels.shelves * 100;
+export const stallCapacity = stall => MARKET_BALANCE.shelvesCapacity + stall.levels.shelves * MARKET_BALANCE.capacityPerShelf;
 
 export function shelfRoom(state, stall, key, reservations = true) {
   const inbound = reservations ? incomingStallGoods(state,stall,key) : 0;

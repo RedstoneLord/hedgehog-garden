@@ -1,30 +1,8 @@
-export const WORLD = { x: -3000, y: -2568, width: 10800, height: 7776 };
-export const OLD_MAP_OFFSET = { x: 1200, y: 750 };
+import { WORLD, OLD_MAP_OFFSET, RIVER_CHANNEL, TRADE_ROADS, TRADE_ENTRANCES, FOREST_CLEARING } from './config.js';
 export const PIXEL = 6;
 export const TERRAIN_SIZE = { width: WORLD.width / PIXEL, height: WORLD.height / PIXEL };
 export const AMBIENT_FRAMES = 5;
 
-export const RIVER_CHANNEL = [
-  [4030, -2630], [3730, -2240], [3800, -1880], [3620, -1320], [3520, -940], [3370, -470], [3260, -80], [3150, 230], [3210, 430], [3280, 620], [3200, 860], [3020, 1060],
-  [2835, 1210], [2745, 1380], [2675, 1560], [2740, 1740], [2960, 1870],
-  [3140, 2090], [3165, 2290], [3375, 2450], [3660, 2630], [3800, 3030], [3900, 3430], [4120, 3990],
-  [4370, 4250], [4280, 4580], [4490, 4780], [4850, 4970], [5010, 5310],
-];
-const mainRoad = [
-  [-3080, 2200], [-2550, 2040], [-1920, 2120], [-1240, 1950], [-620, 1840], [-60, 1810], [260, 1790], [580, 1630], [850, 1520], [1220, 1460], [1550, 1430],
-  [1840, 1460], [2075, 1514], [2270, 1529], [2470, 1516], [2650, 1494], [2830, 1445],
-  [3040, 1440], [3290, 1510], [3650, 1630], [3950, 1700], [4290, 1670], [4580, 1570], [4870, 1520], [5460, 1460], [6040, 1620], [6670, 1820], [7300, 1770], [7870, 1880],
-];
-const sideRoad = [[690, 3960], [800, 3520], [940, 3070], [1050, 2630], [1310, 2310], [1540, 2130], [1710, 2030], [1810, 1850], [1900, 1720], [2075, 1514]];
-const northRoad = [[2470, 1516], [2410, 1330], [2330, 1190], [2210, 1020], [2180, 830], [2290, 620], [2520, 390], [2500, -70], [2400, -460], [2260, -940], [2180, -1312],
-  [2090, -1590], [2170, -1860], [1980, -2190], [1660, -2350], [1530, -2600]];
-const ridgeRoad = [[4290, 1670], [4590, 1410], [4820, 1120], [5160, 810], [5470, 590], [6040, 410]];
-const riversideRoad = [
-  [4290, 1670], [4170, 1830], [3970, 1980], [3750, 2200], [3770, 2440], [3920, 2610],
-  [4050, 2860], [4120, 3120], [4230, 3410], [4380, 3660], [4530, 3960], [4690, 4310], [4780, 4610], [5140, 4900], [5310, 5260],
-];
-export const TRADE_ROADS = [mainRoad, sideRoad, northRoad, ridgeRoad, riversideRoad];
-export const TRADE_ENTRANCES = [[0,false],[0,true],[1,false],[2,true],[3,true],[4,true]];
 export const TRADE_GATES = TRADE_ENTRANCES.map(([road,end]) => {
   const path = TRADE_ROADS[road];
   const [x,y] = path.at(end ? -1 : 0);
@@ -33,7 +11,6 @@ export const TRADE_GATES = TRADE_ENTRANCES.map(([road,end]) => {
   const entry = Math.max(clip(x,insideX,WORLD.x+3,WORLD.x+WORLD.width-3),clip(y,insideY,WORLD.y+3,WORLD.y+WORLD.height-3));
   return {x:x+(insideX-x)*entry,y:y+(insideY-y)*entry};
 });
-export const FOREST_CLEARING = { x: 2220, y: 2980, width: 774, height: 520 };
 const southwestForestDistance = (x, y) => Math.hypot((x - 2420) / 1220, (y - 3180) / 800);
 export function regionAt(x, y) {
   if ((x > 4740 && y < 1510) || (x > 4400 && y < 350) || southwestForestDistance(x, y) < 1) return 'forest';
@@ -455,3 +432,5 @@ export function fenceSegments({ x, y, width, height }) {
   side(height, i => ({ x:x+width, y: y+i }));
   return segments;
 }
+
+export { WORLD, OLD_MAP_OFFSET, RIVER_CHANNEL, TRADE_ROADS, TRADE_ENTRANCES, FOREST_CLEARING };

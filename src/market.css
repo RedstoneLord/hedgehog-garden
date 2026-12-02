@@ -67,6 +67,7 @@
 .trade-resource { color: #ffdc82; }
 .water-point { min-width: 112px; white-space: nowrap; }
 .water-point::before { content: none; }
+.clay-point { margin-top: 21px; }
 .map-item.water-point:active { filter: brightness(.9); }
 .berry-item .fruit-label.berry { background: #632c3a; }
 .berry-item.dry .fruit-label.berry { background: #354d57; }

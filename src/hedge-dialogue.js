@@ -1,4 +1,5 @@
 import { distance } from './routes.js';
+import { EXPEDITION_CROPS, harvestVariety, isFieldCrop } from './orchard.js';
 
 const harvestTogether = [
   ['Пойдём вместе?', 'Я с тобой!'],
@@ -9,6 +10,14 @@ const harvestTogether = [
   ['Яблоко покатилось!', 'Поймал!'],
   ['Подвинь корзинку?', 'Вот, поближе.'],
   ['С этой стороны краснее.', 'Я уже иду!'],
+];
+
+const harvestCropsTogether = [
+  ['Пойдём вместе?', 'Я с тобой!'],
+  ['Урожай сегодня богатый.', 'Унесём за раз!'],
+  ['Я возьму крайние.', 'А я остальные.'],
+  ['Здесь ещё созрело.', 'Сейчас соберём.'],
+  ['Подвинь корзинку?', 'Вот, поближе.'],
 ];
 
 const friends = [
@@ -59,9 +68,14 @@ const lines = {
 
 const workTypes = new Set(['delivery', 'rest', 'transfer', 'scout', 'forage', 'water', 'restock', 'vendor']);
 
+function harvestDialogue(state, job) {
+  const variety = harvestVariety(state, job);
+  return isFieldCrop(variety) || Object.hasOwn(EXPEDITION_CROPS, variety) ? 'crop' : 'pick';
+}
+
 function activity(state, worker) {
   const job = state.jobs.find(job => job.workers.includes(worker.id));
-  if (job?.kind === 'pick') return ['berry', 'wheat'].includes(job.variety ?? state.trees.find(tree => tree.id === job.tree)?.variety) ? 'crop' : 'pick';
+  if (job?.kind === 'pick') return harvestDialogue(state, job);
   if (workTypes.has(job?.kind)) return job.kind;
   if (worker.train) return 'training';
   if (worker.fuelCan || worker.refueling) return 'refuel';
@@ -89,7 +103,7 @@ export function advanceDialogue(state, cooldown) {
   if (coOp && (!state.firstCoOp || turn % 3 === 0)) {
     state.firstCoOp = true;
     workers = coOp.workers;
-    options = harvestTogether;
+    options = harvestDialogue(state, coOp) === 'crop' ? harvestCropsTogether : harvestTogether;
   } else {
     if (state.guide || state.time < cooldown) return;
     const friend = turn % 3 === 1 && awake.find(other => other.id !== lead.id && distance(lead, other) < 95);

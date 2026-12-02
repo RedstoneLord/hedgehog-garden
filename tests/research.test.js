@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, advance, importGame, newGame, rerollPrice, workerWorkplace } from '../src/game.js';
-import { adjustStock, stockCount } from '../src/industry.js';
+import { adjustStock, recipeUnlocked, stockCount } from '../src/industry.js';
 import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, SCIENTIST_TARGET, scientistDeliveryStatus, scientistReady, scientistStall } from '../src/commission.js';
-import { advanceResearch, PROJECTS, powerNetworks, researchBuildSite } from '../src/research.js';
+import { advanceResearch, powerNetworks, researchActions, researchBuildSite, researchCooldown, researchProgress, researchQuote } from '../src/research.js';
+import { COAL_SITES, EXPEDITION_CROPS, GOODS, INDUSTRY_BALANCE, LANDMARKS, MINERAL_SUPPLY, POWER_BALANCE, PROJECTS, RECIPES, RESEARCH_REWARDS } from '../src/config.js';
+import { makeResearchChallenge } from '../src/research-challenges.js';
 import { RETIRE_WINDOW } from '../src/development.js';
 import { uniqueWork, workerPerks } from '../src/perks.js';
 
@@ -27,6 +29,78 @@ function withResearch() {
   return act(state,'completeScientist');
 }
 const roundtrip = state => importGame(JSON.stringify(state));
+
+test('three recipe projects cover every crop and required recipes are reachable', () => {
+  const recipes = Object.entries(RECIPES);
+  const groups = Object.groupBy(recipes.filter(([,recipe]) => recipe.research), ([,recipe]) => recipe.research);
+  assert.equal(Object.keys(groups).length,3);
+  assert.ok(Object.values(groups).every(items => items.length >= 6));
+  for (const crop of ['apples','berries','wheat',...Object.values(EXPEDITION_CROPS).map(item => item.good)]) {
+    const dishes = recipes.filter(([,recipe]) => recipe.crop === crop);
+    assert.ok(dishes.length >= 5,crop);
+    assert.ok(dishes.every(([key,recipe]) => GOODS[key].value && recipe.needs[crop] > 0),crop);
+  }
+  const dependencies = id => PROJECTS[id][3].flatMap(key => [key,...dependencies(key)]);
+  for (const id of Object.keys(PROJECTS)) {
+    const required = new Set(dependencies(id));
+    for (const key of Object.keys(researchQuote(id).materials)) {
+      assert.ok(GOODS[key],key);
+      if (RECIPES[key]?.research) assert.ok(required.has(RECIPES[key].research),`${id} requires ${key}`);
+    }
+  }
+  assert.equal(recipeUnlocked(established(),'appleLeather'),false);
+  let state = withResearch();
+  assert.equal(recipeUnlocked(state,'appleLeather'),true);
+  assert.equal(recipeUnlocked(state,'appleTurnover'),false);
+  state.research = { projects:['fieldKitchen'], sites:[] };
+  assert.equal(recipeUnlocked(state,'appleTurnover'),true);
+  assert.equal(recipeUnlocked(state,'appleButter'),false);
+  state.research = { rp:0, projects:['fungiculture'], sites:[] };
+  state = roundtrip(state);
+  assert.ok(state);
+  assert.ok(recipeUnlocked(state,'mushroomPie'));
+  assert.equal(recipeUnlocked(state,'mushroomSoup'),false);
+});
+
+test('mines and river supply researched minerals after the expedition sample is turned in', () => {
+  let state = withResearch();
+  state.trade.coins = 24_000;
+  state = act(state,'buildIndustry',{kind:'mine',point:COAL_SITES[1]});
+  const {id} = state.industry.mines[0];
+  const mine = state => advance(act(state,'mineCoal',{id}),INDUSTRY_BALANCE.mine.timeMs);
+  assert.equal(act(state,'digRiverClay'),state);
+  state = mine(state);
+  assert.equal(state.industry.mines[0].copper,undefined);
+  assert.equal(state.industry.mines[0].quartz,undefined);
+  state.research = { projects:['electricity','irrigation'], sites:[] };
+  for (const [key,site] of [['copper','mill'],['clay','mill'],['quartz','pass']]) {
+    const project = MINERAL_SUPPLY[key].project;
+    state = act(state,'selectResearchProject',{key:project});
+    const { points, time, materials } = researchQuote(project);
+    state.research.progress[project] = { points,time };
+    assert.equal(act(state,'buyResearch',{key:project}),state);
+    assert.ok(LANDMARKS[site].supplies[key] >= materials[key]);
+    for (const [item,amount] of Object.entries(materials)) adjustStock(state,item,amount);
+    state = act(state,'buyResearch',{key:project});
+    assert.ok(state.research.projects.includes(project));
+    assert.equal(stockCount(state,key),0);
+  }
+  state.mineralRandom = 2000;
+  state = mine(state);
+  assert.equal(state.industry.mines[0].copper,MINERAL_SUPPLY.copper.amount);
+  assert.equal(state.industry.mines[0].quartz,MINERAL_SUPPLY.quartz.amount);
+  state = act(state,'takeIndustryStock',{id});
+  assert.equal(stockCount(state,'copper'),MINERAL_SUPPLY.copper.amount);
+  assert.equal(stockCount(state,'quartz'),MINERAL_SUPPLY.quartz.amount);
+  state = act(state,'digRiverClay');
+  assert.equal(stockCount(state,'clay'),MINERAL_SUPPLY.clay.amount);
+  assert.equal(act(state,'digRiverClay'),state);
+  state = roundtrip(state);
+  assert.equal(act(state,'digRiverClay'),state);
+  state = advance(state,MINERAL_SUPPLY.clay.cooldownMs);
+  state = act(state,'digRiverClay');
+  assert.equal(stockCount(state,'clay'),2 * MINERAL_SUPPLY.clay.amount);
+});
 
 test('scientist intake has a fixed deadline at a busy stall and reports actual delivery stages', () => {
   const state = established();
@@ -82,24 +156,99 @@ test('the oldest stall hosts a remote commission and only final payment unlocks 
   assert.equal(researchUnlocked(state),true);
 });
 
-test('one starter challenge gives RP only and either tutorial project can be purchased before a grid exists', () => {
-  for (const [key, difficulty] of [['irrigation',1],['electricity',2]]) {
+function solve(state, guess = state.research.challenge.answer) {
+  return act(state,'solveChallenge',{guess,serial:state.research.challenge.serial});
+}
+
+test('starter projects need their own points, active time and supplies and can be researched without a grid', () => {
+  for (const key of ['irrigation','electricity']) {
     let state = withResearch();
+    assert.equal(act(state,'startChallenge',{type:'math',difficulty:3}),state);
+    state = act(state,'selectResearchProject',{key});
+    const { points, time, coins, materials } = researchQuote(key);
+    for (const [item,amount] of Object.entries(materials)) adjustStock(state,item,amount);
+
+    for (const type of ['math','logic','quiz']) {
+      if (researchCooldown(state)) state = advance(state,researchCooldown(state));
+      const started = act(state,'startChallenge',{type,difficulty:3});
+      assert.notEqual(started,state);
+      state = solve(started);
+      assert.equal(act(state,'startChallenge',{type,difficulty:3}),state);
+    }
+    const other = key === 'electricity' ? 'irrigation' : 'electricity';
+    assert.deepEqual(researchProgress(state,key),{points,time});
+    assert.deepEqual(researchProgress(state,other),{points:0,time:0});
     assert.equal(state.trade.coins,6_000);
-    state = act(state,'startChallenge',{type:'math',difficulty});
-    assert.equal(act(state,'solveChallenge',{guess:-1}),state);
-    state = act(state,'solveChallenge',{guess:state.research.challenge.answer});
-    assert.equal(state.trade.coins,6_000);
-    assert.equal(state.research.rp,difficulty === 1 ? 4 : 7);
-    const [, , , , rp,price,goods] = PROJECTS[key];
-    for (const [item,amount] of Object.entries(goods)) adjustStock(state,item,amount);
-    const before = state.research.rp;
+    state.research.progress[key].time--;
+    assert.equal(act(state,'buyResearch',{key}),state);
+    state = advance(state,1);
     state = act(state,'buyResearch',{key});
-    assert.equal(state.research.rp,before-rp);
-    assert.equal(state.trade.coins,6_000-price);
+    assert.equal(state.trade.coins,6_000-coins);
     assert.deepEqual(state.research.projects,[key]);
+    assert.equal(state.research.active,undefined);
+    for (const item of Object.keys(materials)) assert.equal(stockCount(state,item),0);
     assert.equal(act(state,'buyResearch',{key}),state);
   }
+});
+
+test('project switching keeps earned progress, rejects stale answers and preserves the cooldown on reload', () => {
+  let state = act(withResearch(),'selectResearchProject',{key:'electricity'});
+  state = act(state,'startChallenge',{type:'math',difficulty:1});
+  state = solve(state);
+  state = advance(state,RESEARCH_REWARDS.manualCooldownMs);
+  state = act(state,'startChallenge',{type:'math',difficulty:1});
+  const old = state.research.challenge;
+  state = roundtrip(act(state,'selectResearchProject',{key:'irrigation'}));
+  assert.equal(researchCooldown(state),RESEARCH_REWARDS.manualCooldownMs);
+  assert.equal(researchProgress(state,'electricity').points,1);
+  assert.equal(researchProgress(state,'irrigation').points,0);
+  state = advance(state,RESEARCH_REWARDS.manualCooldownMs);
+  state = act(state,'startChallenge',{type:'math',difficulty:1});
+  assert.equal(act(state,'solveChallenge',{guess:old.answer,serial:old.serial}),state);
+  for (let i=0; i<RESEARCH_REWARDS.manualAttempts; i++) state = solve(state,'неверно');
+  assert.equal(state.research.challenge,null);
+  assert.equal(state.research.challengeResult.kind,'failed');
+  assert.equal(researchCooldown(state),RESEARCH_REWARDS.manualCooldownMs);
+  assert.equal(researchProgress(state,'irrigation').points,0);
+});
+
+test('old saves keep researched projects and receive a limited head start on one project', () => {
+  let state = withResearch();
+  state.research = {rp:400,projects:['electricity'],sites:[],assistantCredit:{irrigation:3}};
+  state = roundtrip(state);
+  assert.deepEqual(state.research.projects,['electricity']);
+  assert.equal(researchProgress(state,'irrigation').points,3);
+  state = act(state,'selectResearchProject',{key:'irrigation'});
+  assert.equal(researchProgress(state,'irrigation').points,5);
+  state = act(state,'selectResearchProject',{key:'metering'});
+  assert.equal(researchProgress(state,'metering').points,0);
+});
+
+test('hard math generates signed 3×3 determinants and tangent angle problems', () => {
+  const values = [8,5,9,7,10,2,3,9,8];
+  const determinant = makeResearchChallenge('math',3,() => values.shift());
+  assert.deepEqual(determinant.matrix,[[2,-1,3],[1,4,-4],[-3,3,2]]);
+  assert.equal(determinant.answer,75);
+  const tangent = makeResearchChallenge('logic',3,() => 0);
+  assert.match(tangent.formula,/− \(4 \+ √3\)x/);
+  assert.equal(tangent.answer,120);
+});
+
+test('powered watering uses the expanded radius and widens again when researched', () => {
+  const state = withResearch();
+  state.research = {rp:0,projects:['electricity','irrigation'],sites:[
+    {id:'gen',kind:'generator',x:0,y:0,fuel:'coal',stock:{coal:4},charge:0},
+    {id:'pump',kind:'pump',x:30,y:0},
+  ]};
+  const offsets = [POWER_BALANCE.pumpRadius-5,POWER_BALANCE.pumpRadius+5,POWER_BALANCE.widePumpRadius+5];
+  state.trees = offsets.map((x,id) => ({ id,x:x+30,y:0,variety:'wheat',fruit:0,readyAt:null }));
+  const watered = [];
+  advanceResearch(state,4,null,tree => watered.push(tree.id));
+  assert.deepEqual(watered,[0]);
+  state.research.projects.push('wideSpray');
+  watered.length = 0;
+  advanceResearch(state,4,null,tree => watered.push(tree.id));
+  assert.deepEqual(watered,[0,1]);
 });
 
 test('idle generators keep fuel, loaded networks distribute shortages equally, and networks stay independent', () => {
@@ -215,12 +364,14 @@ test('an operating lab and manual puzzle earn independently during an 80% browno
     state = act(state,'assignWorkplace',{id,place:lab.id});
     Object.assign(state.workers[index],{x:lab.x,y:lab.y});
   });
+  state = act(state,'selectResearchProject',{key:'irrigation'});
   state = act(state,'startChallenge',{type:'logic',difficulty:1});
   state = advance(state,15_001);
   assert.deepEqual(state.research.sites.slice(1).map(lab => lab.power),[.8,.8,.8]);
-  assert.equal(state.research.rp,3);
-  state = act(state,'solveChallenge',{guess:state.research.challenge.answer});
-  assert.equal(state.research.rp,7);
+  const earned = researchProgress(state,'irrigation').points;
+  assert.ok(earned > 0);
+  state = solve(state);
+  assert.equal(researchProgress(state,'irrigation').points,earned+1);
 });
 
 test('offspring are rolled once, reserve housing, and retain valid stats and perks after a reload', () => {
@@ -298,8 +449,9 @@ test('late infrastructure supports an 18-hedgehog preset and a simulated power c
   Object.assign(state.workers[0],{x:lab.x,y:lab.y});
   adjustStock(state,'coal',12);
   state = act(state,'carryFuel',{id:generator.id});
+  state = act(state,'selectResearchProject',{key:'irrigation'});
   for (let cycle = 0; cycle < 45; cycle++) for (let step = 0; step < 6; step++) state = advance(state,85);
-  assert.ok(state.research.rp >= 1);
+  assert.ok(researchProgress(state,'irrigation').points >= 1);
   state = roundtrip(state);
   state = act(state,'assignCrew',{name:'Большой сад'});
   assert.equal(state.workers.length,18);
@@ -316,15 +468,17 @@ test('Ровный Ток powers an occupied lab while the generator is broken a
   Object.assign(operator,{x:generator.x,y:generator.y,siteId:generator.id,workRole:'operator',perks:['steadyCurrent']});
   Object.assign(researcher,{x:lab.x,y:lab.y,siteId:lab.id,workRole:'researcher',perks:['glean']});
   adjustStock(state,'coal',8);
+  assert.equal(researchActions.selectResearchProject(state,{key:'irrigation'}),true);
   advanceResearch(state,7,null,()=>{});
   assert.equal(generator.broken,true);
   assert.equal(lab.power,1);
   advanceResearch(state,3,null,()=>{});
   assert.equal(generator.broken,false);
   assert.equal(stockCount(state,'coal'),0);
-  assert.equal(state.research.rp,0);
+  const before = researchProgress(state,'irrigation').points;
+  assert.ok(before > 0 && before < 1);
   generator.wear = 269.9;
   advanceResearch(state,11,null,()=>{});
-  assert.equal(state.research.rp,1);
+  assert.ok(researchProgress(state,'irrigation').points > before);
   assert.equal(generator.broken,false);
 });

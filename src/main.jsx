@@ -1,3 +1,5 @@
+import { EXPEDITION_BALANCE, FARM_BALANCE, GARDEN_RATES, GRID_COVERAGE, ORCHARD_BALANCE, POWER_BALANCE } from './config.js';
+import { expeditionsDiscovered } from './discovery-copy.js';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppleTree, BasketArt, BedArt, CompostArt, CrateRackArt, FlowerArt, Glyph, HedgeSprite, HouseArt, LoadingTableArt, OrchardFence, OrchardPavers, SleepLetters, SoilArt, SprinklerArt, StorageArt, WorkerMarker, WorldBackdrop } from './art.jsx';
@@ -16,7 +18,7 @@ import { basketLimit, berryBounds, EAST_ORCHARD, EXPEDITION_CROPS, FOREST_ORCHAR
 import { CUSTOMERS } from './customers.js';
 import { distance, renderPath } from './routes.js';
 import { useMapMotion } from './map-motion.jsx';
-import { farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
+import { clayBank, clayReady, farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
 import { BerryBushArt, CustomerSprite, MarketStallArt } from './trade-art.jsx';
 import { MarketScreen } from './market-screen.jsx';
 import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStationName, industryStations, resumeOfflineIndustry, roadPlan } from './industry.js';
@@ -177,7 +179,7 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   }
   if (kind === 'research-site') return <button type="button" className="map-item industry-item research-item" style={base}
     aria-label={`Открыть: ${stationLabel(item.site)}`} onClick={event => handlers.industry(event,item.site)}>
-    <ResearchStationArt kind={item.site.kind} active={item.site.power > 0}/><span className="basket-label">{stationLabel(item.site)}</span>
+    <ResearchStationArt kind={item.site.kind} active={item.site.power > 0 || item.site.output > 0 || item.site.charge > 0}/><span className="basket-label">{stationLabel(item.site)}</span>
     <ResourceReceipts receipts={receipts}/>
   </button>;
   if (kind === 'stall') return <button type="button" className="map-item stall-item" style={base}
@@ -287,7 +289,7 @@ const PlantSprite = memo(function PlantSprite({ id, x, y, variety, fruit, dry, g
   </button>;
 });
 
-function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selectedWorkerId, focusPoint, onPoint, onTree, onWorker, onFlower, onBasket, onSprinkler, onMarket, onWater, onWild, onIndustry, onLandmark, onSighting, onMushroom, roadStart, reveal, tutorialTarget, plantTarget }) {
+function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selectedWorkerId, focusPoint, onPoint, onTree, onWorker, onFlower, onBasket, onSprinkler, onMarket, onWater, onWild, onIndustry, onLandmark, onSighting, onMushroom, onClay, roadStart, reveal, tutorialTarget, plantTarget }) {
   const [hover, setHover] = useState(null);
   const [tap, setTap] = useState(null);
   const tapId = useRef(0);
@@ -362,7 +364,11 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   const activeScene = event && event.id !== 'dryRiver' && onScreen(event);
   const clickableScene = activeScene && !event.collected && (['basket','tournament','picnicBasket','circle'].includes(event.id)
     || event.id === 'train' && event.age >= 8500);
-  const mushroomSpot = { x:1810, y:2305 };
+  const landmarksKnown = expeditionsDiscovered(state);
+  const mushroomSpot = EXPEDITION_BALANCE.mushrooms;
+  const claySpot = hasResearch(state,'riverClay') && clayBank();
+  const clayWait = claySpot && Math.ceil(clayReady(state) / 1000);
+  const clayDry = claySpot && riverDry(state);
   const plants = state.trees.filter(onScreen);
   const apples = plants.filter(tree => !isFieldCrop(tree.variety));
   const fertilized = state.upgrades.includes('crop');
@@ -444,7 +450,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
             <line key={from.id + to.id} className="research-wire" x1={from.x} y1={from.y - 25} x2={to.x} y2={to.y - 25}/>))}
           {gridPlan?.links.map(site => <line key={site.id} className="research-preview-wire" x1={site.x} y1={site.y - 25} x2={hover.x} y2={hover.y - 25}/>)}
           {ghost && ['pole','generator','battery','wheel','turbine','pump','sign','square','shelter','lamp','lab'].includes(researchBuilding) &&
-            <circle className="research-range" cx={hover.x} cy={hover.y} r={researchBuilding === 'pump' ? hasResearch(state,'wideSpray') ? 215 : 155 : ['sign','square','lamp'].includes(researchBuilding) ? 265 : researchBuilding === 'shelter' ? 230 : gridPlan?.coverage ?? 290}/>}
+            <circle className="research-range" cx={hover.x} cy={hover.y} r={researchBuilding === 'pump' ? hasResearch(state,'wideSpray') ? POWER_BALANCE.widePumpRadius : POWER_BALANCE.pumpRadius : ['sign','square','lamp'].includes(researchBuilding) ? POWER_BALANCE.decorRadius : researchBuilding === 'shelter' ? POWER_BALANCE.shelterRadius : gridPlan?.coverage ?? GRID_COVERAGE}/>}
           {roadDraft && <line className={`road-preview${roadDraft.problem ? ' invalid' : ''}`} x1={roadStart.x} y1={roadStart.y} x2={hover.x} y2={hover.y}/>}
         </svg>
         {roadDraft && hasDiscovery(state,'survey') && <span className="road-survey-preview" style={xy(hover)}>
@@ -491,10 +497,13 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         {activeScene && (clickableScene ? <button type="button"
           className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y }}
           aria-label={event.id === 'basket' ? 'Поймать корзинку' : event.title} onClick={mouse => guard(onSighting)(mouse,event.id)}><SightingArt event={event}/></button>
-          : <div className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y - 1, pointerEvents:'none' }} aria-label={event.title}>
+          : <div className="map-item sighting-item" style={{ ...xy(event), zIndex:event.y - WORLD.y - 1, pointerEvents:'none' }} aria-label={event.id === 'riderless' && !state.industry.unlocked ? 'Необычная тень' : event.title}>
             <SightingArt event={event} worker={shadowTarget}/>
           </div>)}
-        {expeditionSites(state).filter(onScreen).map(site => <button key={site.id} type="button"
+        {expeditionSites(state).filter(onScreen).map(site => !landmarksKnown && site.locked ?
+          <div key={site.id} className="map-item landmark-item" style={{ ...xy(site), zIndex:site.y - WORLD.y }} aria-hidden="true">
+            <LandmarkArt kind={site.kind}/>
+          </div> : <button key={site.id} type="button"
           className={`map-item landmark-item${site.event ? ' temporary' : ''}${site.active ? ' active' : ''}${site.locked && !site.active ? ' locked' : ''}`}
           style={{ ...xy(site), zIndex:site.y - WORLD.y }} onClick={event => guard(onLandmark)(event,site.id)}>
           <LandmarkArt kind={site.kind}/><span className="basket-label">{site.locked && !site.active && <Glyph name={site.archived ? 'table' : 'lock'}/>} {site.name}</span>
@@ -502,6 +511,10 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
         {state.trade.sales >= EXPEDITION_SALES && (state.exploration?.mushroomsAt ?? 0) <= state.time && onScreen(mushroomSpot) &&
           <button type="button" className="map-item forest-mushrooms" style={{ ...xy(mushroomSpot),zIndex:mushroomSpot.y-WORLD.y }}
             aria-label="Собрать лесные грибы" onClick={guard(onMushroom)}><CropArt variety="mushroom" ripe/></button>}
+        {!mode && claySpot && onScreen(claySpot) && <button type="button" className="map-item pixel-button mini water-point clay-point"
+          style={{ ...xy(claySpot),zIndex:claySpot.y-WORLD.y+1 }} disabled={Boolean(clayWait || clayDry)} onClick={guard(onClay)}>
+          <Glyph name="clay"/> {clayDry ? 'Река обмелела' : clayWait ? `Глина · ${clayWait} с` : 'Собрать глину'}
+        </button>}
         {things.filter(onScreen).map(item => <MapSprite key={item.id} item={item} state={state} handlers={handlers} mode={mode}
           selected={item.id === selectedWorkerId} guided={tutorialTarget === item.id}
           receipts={receiptsBySite.get(item.kind === 'stall' ? `stall:${item.stallId}` : item.id)}/>)}
@@ -586,22 +599,22 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
     <button type="button" className="pixel-button shop-tool" data-tutorial-highlight={tutorialTarget === 'plant' || undefined} aria-keyshortcuts="P" aria-pressed={mode === 'plant'} disabled={!state.seeds} onClick={() => setMode(mode === 'plant' ? null : 'plant')}>
       {icon('seed', mode === 'plant' ? 'Отменить посадку' : 'Посадить яблоню')}
     </button>
-    {state.upgrades.includes('seedExchange') && <button type="button" className="pixel-button shop-tool" disabled={state.goldSeeds < 2}
-      onClick={() => dispatch('exchangeSeeds')}>{icon('seedSatchel','Обменять 2 янтарных на 3 обычных')}</button>}
+    {state.upgrades.includes('seedExchange') && <button type="button" className="pixel-button shop-tool" disabled={state.goldSeeds < ORCHARD_BALANCE.exchangeAmber}
+      onClick={() => dispatch('exchangeSeeds')}>{icon('seedSatchel',`Обменять ${ORCHARD_BALANCE.exchangeAmber} янтарных на ${ORCHARD_BALANCE.exchangeOrdinary} обычных`)}</button>}
     {state.goldDiscovered && <button type="button" className="pixel-button shop-tool gold-tool" data-tutorial-highlight={tutorialTarget === 'plantGold' || undefined} aria-pressed={mode === 'plantGold'} disabled={!state.goldSeeds} onClick={() => setMode(mode === 'plantGold' ? null : 'plantGold')}>
       {icon('gold', mode === 'plantGold' ? 'Отменить посадку' : `Янтарный саженец ×${state.goldSeeds}`)}
     </button>}
     {state.orchards.some(item => item.id === FOREST_ORCHARD) && <div className="shop-row regional-seed">
       <button type="button" className="pixel-button mini" disabled={!state.forestSeeds} data-tutorial-highlight={tutorialTarget === 'plantForest' || undefined} aria-pressed={mode === 'plantForest'} onClick={() => setMode(mode === 'plantForest' ? null : 'plantForest')}>{icon('seed',`Лесной саженец ×${state.forestSeeds}`)}</button>
-      <Tooltip label="Купить лесной саженец"><button type="button" className="pixel-button mini" aria-label="Купить лесной саженец за 85 яблок" disabled={state.apples < 85} onClick={() => dispatch('buyForestSeed')}>{icon('apple',85)}</button></Tooltip>
+      <Tooltip label="Купить лесной саженец"><button type="button" className="pixel-button mini" aria-label={`Купить лесной саженец за ${ORCHARD_BALANCE.forestSeedPrice} яблок`} disabled={state.apples < ORCHARD_BALANCE.forestSeedPrice} onClick={() => dispatch('buyForestSeed')}>{icon('apple',ORCHARD_BALANCE.forestSeedPrice)}</button></Tooltip>
     </div>}
     {state.trade.berryFarm && <div className="shop-row regional-seed">
       <button type="button" className="pixel-button mini" disabled={!state.trade.berrySeeds} aria-pressed={mode === 'plantBerry'} onClick={() => setMode(mode === 'plantBerry' ? null : 'plantBerry')}>{icon('berry',`Куст ×${state.trade.berrySeeds}`)}</button>
-      <Tooltip label="Купить ягодный саженец"><button type="button" className="pixel-button mini" aria-label="Купить ягодный саженец за 35 монет" disabled={state.trade.coins < 35} onClick={() => dispatch('buyBerrySeed')}>{icon('coin',35)}</button></Tooltip>
+      <Tooltip label="Купить ягодный саженец"><button type="button" className="pixel-button mini" aria-label={`Купить ягодный саженец за ${FARM_BALANCE.berrySeedPrice} монет`} disabled={state.trade.coins < FARM_BALANCE.berrySeedPrice} onClick={() => dispatch('buyBerrySeed')}>{icon('coin',FARM_BALANCE.berrySeedPrice)}</button></Tooltip>
     </div>}
     {state.industry.unlocked && state.trade.berryFarm && <div className="shop-row regional-seed">
       <button type="button" className="pixel-button mini" disabled={!state.industry.wheatSeeds} aria-pressed={mode === 'plantWheat'} onClick={() => setMode(mode === 'plantWheat' ? null : 'plantWheat')}>{icon('wheat', `Пшеница ×${state.industry.wheatSeeds}`)}</button>
-      <Tooltip label="Купить семена пшеницы"><button type="button" className="pixel-button mini" aria-label="Купить семена пшеницы за 35 монет" disabled={state.trade.coins < 35} onClick={() => dispatch('buyWheatSeed')}>{icon('coin', 35)}</button></Tooltip>
+      <Tooltip label="Купить семена пшеницы"><button type="button" className="pixel-button mini" aria-label={`Купить семена пшеницы за ${FARM_BALANCE.wheatSeedPrice} монет`} disabled={state.trade.coins < FARM_BALANCE.wheatSeedPrice} onClick={() => dispatch('buyWheatSeed')}>{icon('coin', FARM_BALANCE.wheatSeedPrice)}</button></Tooltip>
     </div>}
     {Object.entries(EXPEDITION_CROPS).filter(([key]) => expeditionStock(state,key) > 0).map(([key,crop]) => {
       const action = `plant:${key}`;
@@ -609,12 +622,12 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
       return <div className="shop-row regional-seed" key={key}>
         <button type="button" className="pixel-button mini" aria-pressed={mode === action} disabled={!available}
           onClick={() => setMode(mode === action ? null : action)}>{icon(crop.icon,`${crop.seed} ×${expeditionStock(state,key)}`)}</button>
-        {!available && <small>{crop.research && !hasResearch(state,crop.research) ? 'Нужно исследование' : 'Нужна ферма'}</small>}
+        {!available && <small>Посадка пока недоступна</small>}
       </div>;
     })}
     {farm && hasResearch(state,'farmGlass') && <button type="button" className="pixel-button shop-tool"
-      disabled={farm.glazed || state.trade.coins < 850} onClick={() => dispatch('glazeFarm',{orchardId:orchard.id})}>
-      {icon('water',farm.glazed ? 'Теплица установлена' : 'Установить теплицу · 850 монет')}
+      disabled={farm.glazed || state.trade.coins < FARM_BALANCE.glazedPrice} onClick={() => dispatch('glazeFarm',{orchardId:orchard.id})}>
+      {icon('water',farm.glazed ? 'Теплица установлена' : `Установить теплицу · ${FARM_BALANCE.glazedPrice} монет`)}
     </button>}
     {!orchard && hasDiscovery(state,'monolith') && !state.exploration.relic && <button type="button" className="pixel-button shop-tool"
       aria-pressed={mode === 'relic'} onClick={() => setMode(mode === 'relic' ? null : 'relic')}>
@@ -651,11 +664,11 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
           <button type="button" className="pixel-button mini buy-button" disabled={!farmAvailable(state) || state.trade.coins < landPrice(state, true)} onClick={() => setMode('farm')}>
             <span>Купить ферму</span><b>{icon('coin', number.format(landPrice(state, true)))}</b>
           </button>
-          {!farmAvailable(state) && <p>Для покупки фермы улучши торговые лавки дважды.</p>}
+          {!farmAvailable(state) && <p>Улучшения лавок для покупки фермы · {state.trade.marketUpgrades}/{FARM_BALANCE.upgradesToBuy}.</p>}
         </>}
       </div>}
       {!orchard && state.trade.permit && <button type="button" className="pixel-button shop-tool" onClick={onIndustry}>{icon('table', 'Хозяйство')}</button>}
-      {orchard && isPurchasedGarden(orchard.id) && <button type="button" className="pixel-button shop-tool" disabled={state.trade.coins < MOVE_FARM_PRICE} onClick={() => setMode('moveGarden')}>{icon('map', 'Перенести сад · 160')}</button>}
+      {orchard && isPurchasedGarden(orchard.id) && <button type="button" className="pixel-button shop-tool" disabled={state.trade.coins < MOVE_FARM_PRICE} onClick={() => setMode('moveGarden')}>{icon('map', `Перенести сад · ${MOVE_FARM_PRICE}`)}</button>}
       {!orchard && state.trade.permit && <CoinProjects state={state} dispatch={dispatch}/>}
       {farm && <div className="shop-project">
         <div className="project-label">{icon('berry',farm.rich ? 'Плодородная земля' : 'Обычная земля')}</div>
@@ -663,20 +676,20 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
         <button type="button" className="pixel-button mini buy-button" disabled={state.trade.coins < MOVE_FARM_PRICE} onClick={() => setMode('moveFarm')}>
           <span>Перенести ферму</span><b>{icon('coin', MOVE_FARM_PRICE)}</b></button>
         <p>Поливов в лейке: {state.trade.canWater}</p>
-        {!state.trade.largeCan && <button type="button" className="pixel-button mini buy-button" disabled={state.apples < 260} onClick={() => dispatch('buyWaterCan')}>
-          <span>Большая лейка</span><b>{icon('apple',260)}</b></button>}
+        {!state.trade.largeCan && <button type="button" className="pixel-button mini buy-button" disabled={state.apples < FARM_BALANCE.wateringCanPrice} onClick={() => dispatch('buyWaterCan')}>
+          <span>Большая лейка</span><b>{icon('apple',FARM_BALANCE.wateringCanPrice)}</b></button>}
       </div>}
       {orchard && !farm && state.trade.permit && <div className="shop-project">
         <div className="project-label">{icon('table','Оборудование сада')}</div>
-        {!state.trade.orchardPerks[orchard.id]?.depot && <button type="button" className="pixel-button mini buy-button" disabled={state.trade.coins < 210}
-          onClick={() => dispatch('buyOrchardTrade',{orchardId:orchard.id,key:'depot'})}><span>Быстрая погрузка</span><b>{icon('coin',210)}</b></button>}
-        {state.trade.berryFarm && !state.trade.orchardPerks[orchard.id]?.mulch && <button type="button" className="pixel-button mini buy-button" disabled={state.trade.berries < 90}
-          onClick={() => dispatch('buyOrchardTrade',{orchardId:orchard.id,key:'mulch'})}><span>Ягодная мульча</span><b>{icon('berry',90)}</b></button>}
+        {!state.trade.orchardPerks[orchard.id]?.depot && <button type="button" className="pixel-button mini buy-button" disabled={state.trade.coins < FARM_BALANCE.depotPrice}
+          onClick={() => dispatch('buyOrchardTrade',{orchardId:orchard.id,key:'depot'})}><span>Быстрая погрузка</span><b>{icon('coin',FARM_BALANCE.depotPrice)}</b></button>}
+        {state.trade.berryFarm && !state.trade.orchardPerks[orchard.id]?.mulch && <button type="button" className="pixel-button mini buy-button" disabled={state.trade.berries < FARM_BALANCE.mulchPrice}
+          onClick={() => dispatch('buyOrchardTrade',{orchardId:orchard.id,key:'mulch'})}><span>Ягодная мульча</span><b>{icon('berry',FARM_BALANCE.mulchPrice)}</b></button>}
       </div>}
-      {farm && <p className="shop-hint">Ферму пока поливают лейкой. Разбрызгиватели для посевов появятся с исследованиями.</p>}
+      {farm && <p className="shop-hint">Если земля подсохла, набери воду у реки и полей посадки.</p>}
       {orchard && !farm && <div className="shop-project">
         <div className="project-label"><Glyph name="water"/><b>Разбрызгиватели</b><small>{orchard.sprinklers.length}/{SPRINKLER_LIMIT}</small></div>
-        <p>Яблони в круге созревают на 9% быстрее за уровень. Круг показан при выборе места.</p>
+        <p>Яблони в круге созревают на {Math.round(GARDEN_RATES.water * 100)}% быстрее за уровень. Круг показан при выборе места.</p>
         <button type="button" className="pixel-button mini buy-button" disabled={orchard.sprinklers.length >= SPRINKLER_LIMIT || state.apples < sprinklerPrice(orchard)}
           aria-pressed={mode === 'sprinkler' && sprinklerId === null} onClick={onNewSprinkler}>
           <span>{orchard.sprinklers.length >= SPRINKLER_LIMIT ? 'Все места заняты' : 'Поставить новый'}</span>
@@ -792,7 +805,7 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
       <HedgeSprite hedge={recruit}/><strong>{recruit.name}</strong>
       <div className="recruit-stats">{Object.entries(recruit.stats).map(([key, value]) =>
         <span key={key} aria-label={`${({speed:'Скорость', strength:'Сила', endurance:'Выносливость', dexterity:'Ловкость', handling:'Сноровка', foraging:'Поиск'})[key]}: ${value}`}><ProfileGlyph name={key}/>{value}</span>)}</div>
-      <p className="recruit-perk">{perk && <PerkIcon perk={recruit.perk}/>}<span>{perk ? `${PERK_TIERS.find(tier => tier.id === perk.tier).label}: ${perk.name}. ${perkDescription(recruit.perk,availablePerkJobs(state,places))}` : 'Без особого навыка'}</span></p>
+      <p className="recruit-perk">{perk && <PerkIcon perk={recruit.perk}/>}<span>{perk ? `${PERK_TIERS.find(tier => tier.id === perk.tier).label}: ${perk.name}. ${perkDescription(recruit.perk,availablePerkJobs(state,places),true)}` : 'Без особого навыка'}</span></p>
       <JobAdvice places={places} worker={recruit}/>
       <button type="button" className="pixel-button" disabled={state.apples < rerollPrice(state)}
         onClick={() => dispatch('rerollRecruit')}>Другой кандидат · {icon('apple',number.format(rerollPrice(state)))}</button>
@@ -804,7 +817,7 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
   </>;
 }
 
-function Guide({ message, onClose }) {
+function Guide({ message, onClose, onLocate }) {
   const dialog = useRef(null);
   const id = useId();
 
@@ -822,6 +835,7 @@ function Guide({ message, onClose }) {
       <b id={`${id}-speaker`}>{message.hidden ? '???' : 'Картошка'}</b>
       {message.title && <h2>{message.title}</h2>}
       <p id={`${id}-message`}>{message.text}</p>
+      {message.point && <button type="button" className="pixel-button mini" onClick={() => onLocate(message.point)}>Показать на карте</button>}
     </div>
     <button type="button" className="pixel-button guide-continue" autoFocus onClick={onClose}>Понятно</button>
   </dialog>;
@@ -1245,7 +1259,8 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         else if (id === 'basket') dispatch('collectStrayBasket');
         else dispatch('collectSighting',{id});
       }}
-      onMushroom={() => { if (!mode) dispatch('gatherForestMushrooms'); }}/>
+      onMushroom={() => { if (!mode) dispatch('gatherForestMushrooms'); }}
+      onClay={() => { if (!mode) dispatch('digRiverClay'); }}/>
     <div className="hud">
       <button type="button" className="pixel-button square game-menu-toggle" aria-label="Главное меню" onClick={onMenu}><Glyph name="menu"/></button>
       <div className="resources pixel-window" aria-label="Ресурсы"><Hardware/>
@@ -1278,7 +1293,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
       {profile ? <HedgeProfile state={state} worker={profile} dispatch={dispatch} onLocate={() => locate(profile)} onAssign={() => startAssignment(profile)}/>
         : <WorkerList state={state} dispatch={dispatch} onInspect={worker => inspect(worker, true)} onAssign={startAssignment} assigningId={assigning?.id} orchardId={orchard.id} tutorialTarget={partyTarget} onTeam={openTeam}/>}
     </Panel>}
-    <Panel name="Лавка" symbol="seed" side="shop" open={shopOpen} guided={Boolean(shopTarget && !shopOpen)} contentKey={selected?.id ?? 'general'}
+    <Panel name="Магазин" symbol="seed" side="shop" open={shopOpen} guided={Boolean(shopTarget && !shopOpen)} contentKey={selected?.id ?? 'general'}
       toggle={() => { if (!wide && !shopOpen) setPartyOpen(false); setShopOpen(!shopOpen); }}>
       <Shop state={state} dispatch={shopAction} mode={mode} setMode={changeMode} orchard={selected} tutorialTarget={shopTarget}
         clearOrchard={() => manageOrchard()} sprinklerId={sprinklerId} onSprinkler={sprinklerAction} onNewSprinkler={newSprinkler}
@@ -1291,7 +1306,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
     </div>}
     <div className={`status-wrap${teaching && (shopOpen || partyOpen && state.unlocked) ? ' with-sheet' : ''}`} aria-live="polite">
       {teaching && <BeginnerCue task={beginner} apples={state.apples} hidden={!state.unlocked}
-        hint={beginner.mode && !mode ? 'Открой «Лавку» и выбери саженец.' : beginner.hint}
+        hint={beginner.mode && !mode ? 'Открой «Магазин» и выбери саженец.' : beginner.hint}
         onLocate={mapTarget ? locateLesson : null}/>}
       {(tutorial || error) && (!teaching || error || mode) && <div className="status-chip pixel-window">{icon(plantingTree ? 'seed' : placingSprinkler ? 'water' : mode === 'basket' ? 'basket' : mode === 'clear' ? 'axe' : 'hand', error || (!teaching && tutorial))}
         {mode && <button className="pixel-button mini square" type="button" aria-label="Отменить действие" onClick={() => changeMode(null)}>{icon('close')}</button>}
@@ -1300,7 +1315,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
     </div>
     <nav className="mobile-dock" aria-label="Меню игры">
       {state.unlocked && <button type="button" className="pixel-button" aria-controls="panel-party" data-tutorial-highlight={Boolean(partyTarget && !partyOpen) || undefined} aria-expanded={partyOpen} onClick={() => { setPartyOpen(!partyOpen); setShopOpen(false); }}>{icon('hedge', 'Ёжики')}</button>}
-      <button type="button" className="pixel-button" aria-controls="panel-shop" data-tutorial-highlight={Boolean(shopTarget && !shopOpen) || undefined} aria-expanded={shopOpen} onClick={() => { setShopOpen(!shopOpen); setPartyOpen(false); }}>{icon('seed', 'Лавка')}</button>
+      <button type="button" className="pixel-button" aria-controls="panel-shop" data-tutorial-highlight={Boolean(shopTarget && !shopOpen) || undefined} aria-expanded={shopOpen} onClick={() => { setShopOpen(!shopOpen); setPartyOpen(false); }}>{icon('seed', 'Магазин')}</button>
       <button type="button" className="pixel-button" onClick={() => setTreeOpen(true)}>{icon('tree', 'Улучшения')}</button>
       {state.trade.permit && <button type="button" className="pixel-button" onClick={() => setIndustry('overview')}>{icon('table', 'Хозяйство')}</button>}
       {researchOpen && <button type="button" className="pixel-button mobile-research" aria-label="Исследования" onClick={() => openResearch('overview')}>{icon('flask', 'Наука')}</button>}
@@ -1331,7 +1346,8 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         if (patch) { setMarketId(null); setFocusPoint({ x: patch.x, y: patch.y }); }
       }}
       onMove={() => { setMovingStall(market.id); setMarketId(null); changeMode('market'); }}/>}
-    {active && reading && !otherDialog && <Guide key={reading.id ?? reading.serial} message={reading} onClose={dismissReading}/>}
+    {active && reading && !otherDialog && <Guide key={reading.id ?? reading.serial} message={reading} onClose={dismissReading}
+      onLocate={point => { dismissReading(); setFocusPoint({...point}); }}/>}
   </main></TooltipProvider>;
 }
 
