@@ -13,10 +13,10 @@ const colors = {
 
 function Landmark({ kind }) {
   if (kind === 'mill') return <>
-    <path fill="#463e46" d="M34 100l7-62h5V27h25v6h6v8h5l7 59z"/>
-    <path fill="#b7a083" d="M41 97l7-56h26l8 56z"/>
-    <path fill="#8f7768" d="M69 41h5l8 56H65zM43 88h36v3H43z"/>
-    <path fill="#e1c699" d="M46 53h7v3h-8zm-2 14h9v3H44zm-1 12h9v3H42zm26-19h8v3h-8z"/>
+    <path fill="#463e46" d="M34 100V86h2V65h2V52h3V38h5V27h25v6h6v8h5v14h2v16h3v15h2v14z"/>
+    <path fill="#b7a083" d="M41 97V85h2V69h2V53h3V41h26v14h3v16h3v15h2v11z"/>
+    <path fill="#8f7768" d="M69 41h5v14h3v16h3v15h2v11H65V82h2V61h2zM43 88h36v3H43z"/>
+    <path fill="#e1c699" d="M46 53h7v3h-7zm-2 14h9v3h-9zm-1 12h9v3h-9zm26-19h8v3h-8z"/>
     <path fill="#734b49" d="M37 40h6v-7h6v-5h8v-7h9v7h9v6h6v6h5v5H37z"/>
     <path fill="#a96350" d="M43 38h7v-6h7v-6h8v4h6v4H60v5H43z"/>
     <path fill="#43343e" d="M52 97V82h4v-4h11v4h4v15z"/>
@@ -53,7 +53,8 @@ function Landmark({ kind }) {
     <path fill="#455669" d="M0 100V72h8V60h8V47h7V31h9V15h9V2h11v16h7v16h8v20h7v7h8V47h7V34h10v-9h13v75z"/>
     <path fill="#6f7b88" d="M6 98V74h9V59h9V41h9V25h11V12h9v13h-6v19h-7v21h-9v33zM83 99V66h8V49h8V37h13v62z"/>
     <path fill="#dce6de" d="M33 25h11V12h9v13h-6v16h-8v-5h-6zm60 23h6V37h13v12h-9v7h-8z"/>
-    <path fill="#b09c84" d="M45 98l34-34 7 8-22 26z"/><path fill="#d1baa0" d="M54 95l26-26 4 4-24 22z"/>
+    <path fill="#b09c84" d="M45 98v-5h6v-6h7v-6h6v-6h6v-6h5v-5h8v4h3v7h-5v6h-5v6h-5v6h-5v5z"/>
+    <path fill="#d1baa0" d="M54 95v-4h5v-6h6v-6h6v-5h5v-5h6v5h-4v5h-5v6h-6v6h-7v4z"/>
     <path fill="#4c4148" d="M54 89V49h3v40zm21-19V43h3v27z"/><path fill="#ae604f" d="M57 49h12v5h-4v3h-8zm21-6h10v5H78z"/>
     <path fill="#dce6de" d="M4 91h17v4H4zm18-17h10v3H22zm64 20h17v4H86z"/>
   </>;
@@ -77,8 +78,8 @@ function Landmark({ kind }) {
   if (kind === 'trail') return <>
     <path fill="#42646a" d="M0 78h19v-7h19v7h31v-9h17v6h26v24H0z"/>
     <path fill="#537d7f" d="M0 86h101v4H0zm13 8h32v3H13zm65 0h32v3H78z"/>
-    <path fill="#493e43" d="M9 96l47-47h20L50 98z"/>
-    <path fill="#b39a71" d="M12 96l45-46h15L47 96z"/>
+    <path fill="#493e43" d="M9 98v-7h7v-7h7v-7h7v-7h7v-7h7v-7h7v-7h25v7h-5v8h-5v8h-5v8h-5v9h-6v9z"/>
+    <path fill="#b39a71" d="M12 96v-4h7v-7h7v-7h7v-7h7v-7h7v-7h7v-6h18v6h-5v7h-5v8h-5v8h-5v9h-6v7z"/>
     <path fill="#716051" d="M16 90h34v3H16zm8-9h33v2H24zm10-9h27v2H34zm8-8h23v2H42z"/>
     {[[18,53],[70,39],[89,55]].map(([x,y]) => <g key={x} transform={`translate(${x} ${y})`}>
       <path fill="#393b44" d="M0 29V-6h11V8H8V-3H3v32z"/>
@@ -116,7 +117,7 @@ function Interior({ kind }) {
     <path fill="#54404a" d="M0 0h320v119H0z"/><path fill="#755450" d="M0 33h320v4H0zm0 28h320v3H0zm0 27h320v4H0z"/>
     <path fill="#332c3b" d="M20 17h8v106h-8zm269 0h8v106h-8zM80 126h63v-8h-9v-10h-8v-10h-8v-11h-7v-12h-9v-9h-9v-9H80z"/>
     <path fill="#3a313d" d="M219 28h54v62h-54z"/><path fill="#d6a975" d="M224 34h43v50h-43z"/>
-    <path fill="#7b584a" d="M244 35h3v48h-3zm-20 22h43v3h-43z"/><path fill="#dd9e65" opacity=".35" d="M225 86h43l-12 48h-62z"/>
+    <path fill="#7b584a" d="M244 35h3v48h-3zm-20 22h43v3h-43z"/><path fill="#dd9e65" opacity=".35" d="M225 86h43v12h-3v12h-3v12h-3v12h-65v-12h8v-12h8V98h8V86z"/>
     <path fill="#ac7e5f" d="M36 66h15v3H36zm0 13h21v3H36zm0 12h10v3H36z"/>
   </>;
   if (kind === 'mill') return <>
@@ -136,7 +137,8 @@ function Interior({ kind }) {
     </g>)}
   </>;
   if (kind === 'camp') return <>
-    <path fill="#854e4b" d="M0 0h320v91L160 11 0 91z"/><path fill="#c4815d" d="M0 0h320v10H160L0 78zm161 11h4v108h-4z"/>
+    <path fill="#854e4b" d="M0 0h320v91h-20V81h-20V71h-20V61h-20V51h-20V41h-20V31h-20V21h-20V11h-8v10h-20v10h-20v10H92v10H72v10H52v10H32v10H12v10H0z"/>
+    <path fill="#c4815d" d="M0 0h320v10H140v8h-20v9h-20v9H80v9H60v9H40v9H20v9H0zm161 11h4v108h-4z"/>
     <path fill="#54424d" d="M21 107h62v17H21zm216-2h51v19h-51z"/>
     <path fill="#937154" d="M97 77h113v10H97zm8 10h7v39h-7zm92 0h7v39h-7z"/>
     <path fill="#d7b78b" d="M106 73h40v8h-40zm49-2h41v10h-41z"/>
@@ -170,9 +172,9 @@ export const ExpeditionBackdrop = memo(function ExpeditionBackdrop({ kind, inter
         : 'M0 0h320v180H0z'}/>
       <path fill={grass} d="M0 123h320v57H0z"/>
       <path fill={sky} opacity=".45" d="M0 0h320v23H0zm0 47h320v4H0zm0 37h320v4H0zm0 55h320v4H0zm0 22h320v3H0z"/>
-      <path fill={light} opacity=".26" d="M112 24h96l32 120H80z"/>
+      <path fill={light} opacity=".26" d="M112 24h96v24h6v24h7v24h6v24h7v24H86v-24h6V96h7V72h6V48h7z"/>
       <Interior kind={kind}/>
-      <path fill={path} d="M125 115h53l76 65H51z"/><path fill={light} opacity=".3" d="M117 131h72v3h-72zm-12 16h100v4H105zm-28 19h152v4H77z"/>
+      <path fill={path} d="M125 115h53v9h11v9h10v9h10v9h11v9h11v10h12v10H62v-10h11v-10h11v-9h11v-9h10v-9h10v-9h10z"/><path fill={light} opacity=".3" d="M117 131h72v3h-72zm-12 16h100v4H105zm-28 19h152v4H77z"/>
     </> : <>
       <path fill={light} opacity=".8" d="M204 19h18v3h5v5h4v17h-4v6h-6v4h-17v-4h-6v-6h-3V28h4v-6h5z"/>
       <path fill={light} opacity=".27" d="M20 40h42v4H20zm14-9h54v5H34zm200 17h55v4h-55zm20-8h35v4h-35z"/>
@@ -180,7 +182,7 @@ export const ExpeditionBackdrop = memo(function ExpeditionBackdrop({ kind, inter
       {snow && <path fill="#e5e3d1" d="M46 51V41h23v12h21v5H65v-5H53v4h-7zm110-5V34h18v15h16v6h-21v-8h-8v7h-14v-8zm88 9V40h27v12h19v8h-23v-7h-11v5h-12z"/>}
       <path fill={grass} d="M0 96h41v-9h40v-5h59v9h44v-5h52v5h84v89H0z"/>
       {[12,42,74,99,233,251,277,312].map((x,i) => <Tree key={x} x={x} y={106+i%4*4} small={i%3 === 1} tone={i%2 ? ridge : '#43584d'}/>)}
-      <path fill={path} d="M121 113h62v7h24v8h17v11h-29l-17 12-26 14v15H65v-11h21v-10h24v-14h21v-13h19v-9h-29z"/>
+      <path fill={path} d="M121 113h62v7h24v8h17v11h-29v6h-9v6h-8v7h-13v7h-13v15H65v-11h21v-10h24v-14h21v-13h19v-9h-29z"/>
       <g transform="translate(110 37) scale(.86)"><Landmark kind={kind}/></g>
     </>}
     {Array.from({length:55},(_,i) => <path key={i} fill={i%3 ? light : ridge} opacity={i%3 ? '.28' : '.55'}

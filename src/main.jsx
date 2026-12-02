@@ -4,8 +4,8 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { createRoot } from 'react-dom/client';
 import { AppleTree, BasketArt, BedArt, CompostArt, CrateRackArt, FlowerArt, Glyph, HedgeSprite, HouseArt, LoadingTableArt, OrchardFence, OrchardPavers, SleepLetters, SoilArt, SprinklerArt, StorageArt, WorkerMarker, WorldBackdrop } from './art.jsx';
 import {
-  act, advance, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, constructionPlots, flowerActive, groupCapacity, GUIDE, hirePrice, loadGame,
-  importGame, newGame, nextLevelXp, orchardAt, orchardBeds, PERKS, plotBounds, potatoAvailable, productionRate, rerollPrice, SAVE_KEY, seedPrice,
+  act, advance, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, constructionPlots, flowerActive, groupCapacity, GUIDE, hirePrice,
+  importGame, newGame, nextLevelXp, orchardAt, orchardBeds, PERKS, plotBounds, potatoAvailable, productionRate, rerollPrice, seedPrice,
   workerWorkplace, workplaces, workRoleLabel, WORLD,
 } from './game.js';
 import { initialCamera } from './camera.js';
@@ -45,6 +45,7 @@ import { expeditionSites, expeditionStock, EXPEDITION_SALES, hasDiscovery, relic
 import { DryRiverBed, ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen } from './expedition-screen.jsx';
 import { CropArt } from './item-art.jsx';
 import { encodeSave } from './save-format.js';
+import { createSaveSlots } from './save-slots.js';
 import { GameSelect } from './game-select.jsx';
 import { WorkBoard } from './work-board.jsx';
 import { FOREST_SIGHTS, ForestSight } from './forest-sights.jsx';
@@ -91,29 +92,27 @@ const plotWarning = rate => rate < .99
   : 'Участкам хватает места. Скорость роста 100%.';
 const trafficLabel = { high:'много путников', medium:'умеренный поток', low:'тихая дорога' };
 
-function initialGame() {
-  try {
-    const nativeSave = globalThis.OrchardAndroid?.readSave();
-    const game = (nativeSave && importGame(nativeSave)) || loadGame(localStorage);
-    if (nativeSave || localStorage.getItem(SAVE_KEY)) game.guide = null;
-    resumeOfflineIndustry(game,game.savedAt,Date.now());
-    delete game.savedAt;
-    return game;
-  } catch { return newGame(); }
-}
-
-function persistGame(game) {
-  const json = encodeSave({ ...game,savedAt:Date.now() });
-  try {
-    if (globalThis.OrchardAndroid?.writeSave(json)) return;
-    localStorage.setItem(SAVE_KEY, json);
-  } catch { /* The session can continue in memory when storage is unavailable. */ }
+function resumeGarden(game) {
+  if (!game) return newGame();
+  game.guide = null;
+  resumeOfflineIndustry(game,game.savedAt,Date.now());
+  delete game.savedAt;
+  return game;
 }
 
 function useGame(screen) {
-  const [state, setState] = useState(initialGame);
-  const latest = useRef(state);
-  useEffect(() => { latest.current = state; }, [state]);
+  const [slots] = useState(() => {
+    let browserStorage;
+    try { browserStorage = globalThis.localStorage; } catch { /* Native storage can still be available. */ }
+    return createSaveSlots(browserStorage,globalThis.OrchardAndroid);
+  });
+  const [session, setSession] = useState(() => {
+    const slot = slots.active();
+    const {game,damaged} = slots.read(slot);
+    return { slot, game:resumeGarden(game), damaged };
+  });
+  const latest = useRef(session);
+  useLayoutEffect(() => { latest.current = session; }, [session]);
   useEffect(() => {
     if (screen === 'launch') return;
     const playing = screen === 'game';
@@ -123,12 +122,16 @@ function useGame(screen) {
       const now = performance.now();
       const elapsed = Math.min(now - previous, 200);
       previous = now;
-      if (!document.hidden) setState(game => {
+      if (!document.hidden) setSession(current => {
+        let {game} = current;
         for (let step = 0; step < stepsPerTick; step++) game = advance(game, elapsed);
-        return game;
+        return {...current,game};
       });
     }, 85) : undefined;
-    const save = () => persistGame(latest.current);
+    const save = () => {
+      const {slot,game,damaged} = latest.current;
+      if (!damaged) slots.write(slot,game);
+    };
     const saveWhenHidden = () => { if (document.hidden) save(); };
     if (globalThis.OrchardAndroid) globalThis.orchardFlushSave = save;
     const autosave = playing ? setInterval(save, globalThis.OrchardAndroid ? 2500 : 600) : undefined;
@@ -142,13 +145,38 @@ function useGame(screen) {
       if (globalThis.orchardFlushSave === save) delete globalThis.orchardFlushSave;
       window.removeEventListener('pagehide', save);
     };
-  }, [screen]);
+  }, [screen,slots]);
+
   function replace(imported) {
-    persistGame(imported);
-    latest.current = imported;
-    setState(imported);
+    const {slot} = latest.current;
+    if (!slots.write(slot,imported)) return false;
+    const next = { slot, game:imported, damaged:false };
+    latest.current = next;
+    setSession(next);
+    return true;
   }
-  return [state, (action, data) => setState(game => act(game, action, data)), replace];
+
+  function openSlot(slot) {
+    const current = latest.current;
+    if (slot === current.slot) return !current.damaged;
+    const target = slots.read(slot);
+    if (target.damaged || !current.damaged && !slots.write(current.slot,current.game)) return false;
+    const game = resumeGarden(target.game);
+    if (!slots.write(slot,game) || !slots.select(slot)) return false;
+    const next = {slot,game,damaged:false};
+    latest.current = next;
+    setSession(next);
+    return true;
+  }
+
+  function dispatch(action, data) {
+    setSession(current => {
+      const game = act(current.game,action,data);
+      return game === current.game ? current : {...current,game};
+    });
+  }
+
+  return {state:session.game, slot:session.slot, damaged:session.damaged, slots, dispatch, replace, openSlot};
 }
 
 function WorkerSpeech({ quote, workerId }) {
@@ -913,7 +941,10 @@ function SaveTransfer({ state, onClose, onImport }) {
     {error && <p role="alert" className="save-error">{error}</p>}
     {candidate && <div className="save-confirm">
       <p role="status">Уровень {candidate.level} · {number.format(candidate.apples)} ябл. · {candidate.workers.length} ёж.</p>
-      <button type="button" className="pixel-button" onClick={() => { onClose(); onImport(candidate); }}>Заменить текущий сад</button>
+      <button type="button" className="pixel-button" onClick={() => {
+        if (onImport(candidate)) onClose();
+        else setError('Не удалось записать сохранение в текущий сад.');
+      }}>Заменить текущий сад</button>
     </div>}
   </dialog>;
 }
@@ -1353,7 +1384,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
 
 function App() {
   const [screen, setScreen] = useState('launch');
-  const [state, dispatch, replace] = useGame(screen);
+  const {state,slot,damaged,slots,dispatch,replace,openSlot} = useGame(screen);
   const audio = useGameAudio(state);
   const [revision, setRevision] = useState(0);
   const gameLayer = useRef(null);
@@ -1365,12 +1396,24 @@ function App() {
   return <>
     {screen !== 'launch' && <div ref={gameLayer} className="game-layer" inert={!playing}>
       <GameView key={revision} active={playing} state={state} dispatch={dispatch} onMenu={() => setScreen('menu')} onImport={imported => {
-        replace(imported);
+        if (!replace(imported)) return false;
         setRevision(current => current + 1);
+        return true;
       }}/>
     </div>}
-    {!playing && <MainMenu state={state} audio={audio} onPlay={() => setScreen('game')} onExport={() => downloadSave(state)}
-      onReset={() => { replace(newGame()); setRevision(current => current + 1); setScreen('launch'); }}/>}
+    {!playing && <MainMenu state={state} audio={audio} slot={slot} damaged={damaged} readSlot={slots.read}
+      onPlay={selected => {
+        if (!openSlot(selected)) return false;
+        if (selected !== slot) setRevision(current => current + 1);
+        setScreen('game');
+        return true;
+      }}
+      onExport={() => downloadSave(state)} onReset={() => {
+        if (!replace(newGame())) return false;
+        setRevision(current => current + 1);
+        setScreen('launch');
+        return true;
+      }}/>}
   </>;
 }
 

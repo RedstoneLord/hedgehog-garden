@@ -1,11 +1,19 @@
 # Changelog
 
+## 0.9.1 — Bright Ideas
+
+- Added three independent save slots beside the original garden. Choose a garden in the main menu. Each slot autosaves separately, and the game remembers the selected garden.
+- Redrew the water wheel, pump, utility pole, street lamp, and flower bed as native-resolution pixel sprites. The powered lamp lights up and the pump sprays animated droplets.
+
+See the [0.9.1 release notes](versions/0.9.1/RELEASE.md).
+
 ## 0.9.0 — Bright Ideas
 
 - Research follows one active project. Progress stays with each project when switching, and completion requires points, work time, coins, and materials.
 - Manual research has a 30-second cooldown and capped attempts. Hard problems include determinants, tangent angles, and science trivia.
 - Research branches show stages, named prerequisites and distinct project icons.
 - Redrew the research facilities, including the laboratory and tall street lamps, and widened farm sprinklers.
+- Redrew research buildings and decorations with stepped pixel edges and matched expedition scenery and mineral icons to the same style.
 - Added 45 foods across nine crops, plus workshop parts. Completing the scientist's commission opens the first recipes, with three research projects unlocking 13, 12, and 10 recipes.
 - Replaced the workshop's recipe dropdown with a searchable, ingredient-filtered recipe book. The production panel shows the selected recipe, active batch, ingredients, and output stock.
 - Research uses expedition materials, workshop parts, and prepared foods. The first expedition has a guided introduction, and material source links lead from research to the workshop ingredients or the relevant map location.

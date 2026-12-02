@@ -10,9 +10,9 @@ const shapes = {
     ['#d99571','M4 8h2V6h4v2h2v2H4zM5 11h5v1H5z'],
   ],
   quartz: [
-    ['#3b4366','M7 1h3l3 3v6h2v4H2v-3H1V8l3-3h3z'],
-    ['#8186ae','M8 2h2l2 2v7h2v2H3v-2H2V8l2-2h4z'],
-    ['#e1e6fa','M9 2h1l1 2v6H8V4zM3 8l2-2h1v4H3z'],
+    ['#3b4366','M7 1h3v1h2v2h1v6h2v4H2v-3H1V8h1V7h1V6h1V5h3z'],
+    ['#8186ae','M8 2h2v1h1v1h1v7h2v2H3v-2H2V8h1V7h1V6h4z'],
+    ['#e1e6fa','M9 2h1v2h1v6H8V4h1zM3 8h1V7h1V6h1v4H3z'],
     ['#b7b9d8','M7 7h1v4h3v2H6v-2h1z'],
   ],
   copperWire: [
@@ -88,9 +88,9 @@ const shapes = {
     ['#e7d2b2','M7 9h2v1H7zm-2 3h5v1H5z'],
   ],
   coal: [
-    ['#1c1b2b','M6 2h4l4 4v3l2 2v3h-2v1H2v-1H0v-3l3-3V5z'],
-    ['#42465c','M6 3h4l3 3v3l2 2v2h-3l-1-3H8L4 8V6zM3 10h3l3 3v1H2l-1-2z'],
-    ['#737c8f','M6 3h4l1 2-3 2H5V6zm-3 7h2l1 1H2zm8 1h2l1 2h-2z'],
+    ['#1c1b2b','M6 2h4v1h2v1h1v2h1v3h1v2h1v3h-2v1H2v-1H0v-3h1V9h2V5h1V4h2z'],
+    ['#42465c','M6 3h4v1h2v2h1v3h1v2h1v2h-3v-2h-1v-1H8V9H6V8H4V6h1V5h1zM3 10h3v1h1v1h1v1h1v1H2v-1H1v-2h2z'],
+    ['#737c8f','M6 3h4v1h1v1H9v1H8v1H5V6h1zm-3 7h2v1H2v-1zm8 1h2v1h1v1h-2v-1h-1z'],
     ['#b8babb','M6 4h3v1H6zm3 4h2v1H9z'],
   ],
   fuel: [

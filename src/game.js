@@ -1482,8 +1482,15 @@ export function importGame(raw) {
   return state;
 }
 
+export function readStoredGame(storage) {
+  const raw = storage?.getItem(SAVE_KEY) ?? storage?.getItem(ORCHARD_SAVE) ?? storage?.getItem(PREVIOUS_SAVE) ?? null;
+  const legacy = storage?.getItem(OLD_SAVE) ?? null;
+  const game = readGame(raw,legacy);
+  return { game, damaged:!game && (raw !== null || legacy !== null) };
+}
+
 export function loadGame(storage) {
-  return restoreGame(storage?.getItem(SAVE_KEY) ?? storage?.getItem(ORCHARD_SAVE) ?? storage?.getItem(PREVIOUS_SAVE) ?? null, storage?.getItem(OLD_SAVE) ?? null);
+  return readStoredGame(storage).game ?? newGame();
 }
 
 export { PLOTS, START_BASKET, BALANCE, UPGRADES, HEDGE_NAME_LIMIT };

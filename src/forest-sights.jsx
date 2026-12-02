@@ -29,7 +29,7 @@ export function ForestSight({ sight, style }) {
         <path fill="#a38259" d="M3 28h5v-5h8v-4h12v4h8v5h6v3H3z"/>
         <path fill="#d0a775" d="M3 28h37v2H3zm10-7h18v2H13z"/>
       </> : sight.id === 'blind' ? <>
-        <path fill="#53453f" d="M7 36V15h5v21zm25 0V15h5v21zM10 30l20-10v5L10 35z"/>
+        <path fill="#53453f" d="M7 36V15h5v21zm25 0V15h5v21zM10 30h5v-3h5v-2h5v-3h5v5h-5v3h-5v2h-5v3h-5z"/>
         <path fill="#997854" d="M6 6h32v17H6zM11 7h3v11h-3zm19 0h3v11h-3z"/>
         <path fill="#564346" d="M3 4h38v4H3zm14 9h11v5H17z"/>
         <path fill="#cfa572" d="M8 21h28v3H8zm24 4h2v10h-2z"/>

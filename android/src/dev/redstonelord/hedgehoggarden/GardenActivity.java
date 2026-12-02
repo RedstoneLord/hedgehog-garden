@@ -31,6 +31,7 @@ public final class GardenActivity extends Activity {
     private static final int PICK_JSON = 1;
     private static final int EXPORT_JSON = 2;
     private static final int INSTALL_PERMISSION = 3;
+    private static final int SAVE_SLOT_COUNT = 4;
     private static final int MAX_SAVE_CHARS = 8 * 1024 * 1024;
     private static final String TAG = "HedgehogGarden";
     private WebView web;
@@ -42,7 +43,7 @@ public final class GardenActivity extends Activity {
 
     @Override public void onCreate(Bundle previous) {
         super.onCreate(previous);
-        saves = new SaveBridge(new AtomicFile(new File(getFilesDir(), "orchard-save.json")));
+        saves = new SaveBridge();
         updates = new GitHubUpdates(this);
         web = new WebView(this);
         web.setBackgroundColor(0xff34293a);
@@ -193,35 +194,44 @@ public final class GardenActivity extends Activity {
         @JavascriptInterface public void checkForUpdates() {
             runOnUiThread(updates::checkNow);
         }
-        private final AtomicFile save;
-        private String lastWritten;
+        private final AtomicFile[] slots = new AtomicFile[SAVE_SLOT_COUNT];
 
-        SaveBridge(AtomicFile save) {
-            this.save = save;
+        SaveBridge() {
+            for (int slot = 0; slot < slots.length; slot++) {
+                String name = slot == 0 ? "orchard-save.json" : "orchard-save-slot-" + slot + ".json";
+                slots[slot] = new AtomicFile(new File(getFilesDir(), name));
+            }
         }
 
-        @JavascriptInterface public synchronized String readSave() {
+        @JavascriptInterface public int activeSlot() {
+            return getPreferences(MODE_PRIVATE).getInt("activeSaveSlot", 0);
+        }
+
+        @JavascriptInterface public synchronized boolean selectSlot(int slot) {
+            if (slot < 0 || slot >= slots.length) return false;
+            return getPreferences(MODE_PRIVATE).edit().putInt("activeSaveSlot", slot).commit();
+        }
+
+        @JavascriptInterface public synchronized String readSlot(int slot) {
+            if (slot < 0 || slot >= slots.length) return null;
             try {
-                byte[] contents = save.readFully();
-                lastWritten = new String(contents, StandardCharsets.UTF_8);
-                return lastWritten;
+                return new String(slots[slot].readFully(), StandardCharsets.UTF_8);
             } catch (FileNotFoundException none) {
                 return null;
             } catch (IOException error) {
                 Log.e(TAG, "Could not read saved garden", error);
-                return null;
+                return "";
             }
         }
 
-        @JavascriptInterface public synchronized boolean writeSave(String json) {
-            if (json == null || json.length() > MAX_SAVE_CHARS || !json.startsWith("{")) return false;
-            if (json.equals(lastWritten)) return true;
+        @JavascriptInterface public synchronized boolean writeSlot(int slot, String json) {
+            if (slot < 0 || slot >= slots.length || json == null || json.length() > MAX_SAVE_CHARS || !json.startsWith("{")) return false;
+            AtomicFile save = slots[slot];
             FileOutputStream stream = null;
             try {
                 stream = save.startWrite();
                 stream.write(json.getBytes(StandardCharsets.UTF_8));
                 save.finishWrite(stream);
-                lastWritten = json;
                 return true;
             } catch (IOException error) {
                 if (stream != null) save.failWrite(stream);

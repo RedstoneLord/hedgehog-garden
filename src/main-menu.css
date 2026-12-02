@@ -154,6 +154,15 @@
   box-shadow: inset 0 0 0 2px #394738, inset 0 -4px #1e2a24, 0 3px #19251f;
 }
 .menu-secondary .pixel-button:hover { background: #364838; }
+.menu-secondary .menu-saves-link { grid-column: 1 / -1; }
+.menu-saves-link small { margin-left: auto; color: #e0be9b; }
+.menu-save-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.save-slot.pixel-button { display: grid; justify-items: start; gap: 7px; min-height: 110px; padding: 10px; text-align: left; }
+.save-slot[aria-current=true] { border-color: #e8c180; background: #5c5842; }
+.save-slot-title { display: flex; align-items: center; gap: 5px; font-size: 15px; }
+.save-slot small { color: #ead0b3; }
+.save-slot-action { color: #ffda92; }
+.menu-save-error { color: #ffb79b; }
 .menu-play.pixel-button {
   min-height: 66px;
   gap: 11px;

@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppleTree, BasketArt, FlowerArt, Glyph, HedgeSprite, HouseArt, WorldBackdrop } from './art.jsx';
 import { GUIDE } from './game.js';
 import { isFieldCrop } from './orchard.js';
+import { SAVE_SLOTS } from './save-slots.js';
 import { WORLD } from './terrain.js';
 import logo from './menu-logo.png?inline';
 import './main-menu.css';
@@ -99,13 +100,29 @@ function SaveStats({ state }) {
   </dl>;
 }
 
-export function MainMenu({ state, audio, onPlay, onReset, onExport }) {
+export function MainMenu({ state, audio, slot, damaged, readSlot, onPlay, onReset, onExport }) {
   const [page, setPage] = useState('home');
+  const [saves, setSaves] = useState([]);
+  const [error, setError] = useState(null);
   const primary = useRef(null);
   useEffect(() => { primary.current?.focus({ preventScroll: true }); }, [page]);
 
+  function navigate(next) {
+    setError(null);
+    setPage(next);
+  }
+
+  function showSaves() {
+    setSaves(SAVE_SLOTS.map(id => id === slot ? {game:state,damaged} : readSlot(id)));
+    navigate('saves');
+  }
+
+  function play(id) {
+    if (!onPlay(id)) setError(`Не удалось открыть сад ${id + 1}. Проверь доступное место для сохранений.`);
+  }
+
   return <main className="main-menu" aria-labelledby="menu-title" onKeyDown={event => {
-    if (page !== 'home' && event.key === 'Escape') setPage(page === 'reset' ? 'settings' : 'home');
+    if (page !== 'home' && event.key === 'Escape') navigate(page === 'reset' ? 'settings' : 'home');
   }}>
     <MenuArtwork/>
     <div className="menu-stage" data-page={page}>
@@ -114,14 +131,20 @@ export function MainMenu({ state, audio, onPlay, onReset, onExport }) {
           {page === 'home' ? <>
             <h1 id="menu-title" className="menu-logo"><img src={logo} alt="Ёжиковый сад" width="168" height="102"/></h1>
             <div className="menu-actions">
-              <button type="button" className="pixel-button menu-play" ref={primary} onClick={onPlay}><Glyph name="play"/>Играть</button>
+              <button type="button" className="pixel-button menu-play" ref={primary} disabled={damaged} onClick={() => play(slot)}><Glyph name="play"/>Играть</button>
+              {damaged && <p role="alert">Сад {slot + 1} не удалось прочитать. Открой другой сад через «Сохранения».</p>}
               <div className="menu-secondary">
-                <button type="button" className="pixel-button" onClick={() => setPage('settings')}><Glyph name="sound"/>Настройки</button>
-                <button type="button" className="pixel-button" onClick={() => setPage('stats')}><Glyph name="table"/>Статистика</button>
+                <button type="button" className="pixel-button menu-saves-link" onClick={showSaves}>
+                  <Glyph name="save"/><span>Сохранения</span><small>Сад {slot + 1}</small>
+                </button>
+              </div>
+              <div className="menu-secondary">
+                <button type="button" className="pixel-button" onClick={() => navigate('settings')}><Glyph name="sound"/>Настройки</button>
+                <button type="button" className="pixel-button" onClick={() => navigate('stats')}><Glyph name="table"/>Статистика</button>
               </div>
             </div>
           </> : <>
-            <h1 id="menu-title" className="menu-page-title">{page === 'settings' ? 'Настройки' : page === 'reset' ? 'Начать заново' : 'Статистика'}</h1>
+            <h1 id="menu-title" className="menu-page-title">{{settings:'Настройки',reset:'Начать заново',stats:'Статистика',saves:'Сохранения'}[page]}</h1>
             {page === 'settings' ? <div className="menu-options">
               <SoundOption name="sound" label="Звуковые эффекты" enabled={audio.effects} onToggle={audio.toggleEffects}/>
               <SoundOption name="note" label="Музыка и звуки природы" enabled={audio.ambience} onToggle={audio.toggleAmbience}/>
@@ -129,14 +152,25 @@ export function MainMenu({ state, audio, onPlay, onReset, onExport }) {
                 <button type="button" className="pixel-button menu-option" onClick={() => globalThis.OrchardAndroid.checkForUpdates()}>
                   <Glyph name="down"/>Проверить обновления
                 </button>}
-              <button type="button" className="pixel-button menu-option" onClick={() => setPage('reset')}><Glyph name="axe"/>Сбросить прогресс</button>
+              <button type="button" className="pixel-button menu-option" onClick={() => navigate('reset')}><Glyph name="axe"/>Сбросить прогресс</button>
             </div> : page === 'reset' ? <section className="menu-options" aria-label="Сброс прогресса">
-              <p>Текущий сад будет удалён. Перед сбросом можно скачать сохранение.</p>
-              <button type="button" className="pixel-button" onClick={onExport}><Glyph name="save"/> Скачать сохранение</button>
-              <button type="button" className="pixel-button" onClick={() => { onReset(); setPage('home'); }}>Удалить сад и начать заново</button>
-            </section> : <SaveStats state={state}/>}
-            <button type="button" className="pixel-button menu-back" ref={primary} onClick={() => setPage(page === 'reset' ? 'settings' : 'home')}><Glyph name="back"/>Назад</button>
+              <p>Прогресс в саду {slot + 1} будет удалён. Перед сбросом можно скачать сохранение.</p>
+              <button type="button" className="pixel-button" disabled={damaged} onClick={onExport}><Glyph name="save"/> Скачать сохранение</button>
+              <button type="button" className="pixel-button" onClick={() => {
+                if (onReset()) navigate('home');
+                else setError('Не удалось записать новый сад.');
+              }}>Удалить сад и начать заново</button>
+            </section> : page === 'saves' ? <div className="menu-save-grid">
+              {saves.map(({game,damaged},id) => <button key={id} type="button" className="pixel-button save-slot"
+                aria-current={id === slot ? 'true' : undefined} disabled={damaged} onClick={() => play(id)}>
+                <span className="save-slot-title"><Glyph name={game && !damaged ? 'house' : 'seed'}/> Сад {id + 1}</span>
+                <small>{damaged ? 'Ошибка чтения' : game ? `Ур. ${number.format(game.level)} · Ёжики ${number.format(game.workers.length)}` : 'Пустое место'}</small>
+                <span className="save-slot-action">{id === slot ? 'Текущий сад' : damaged ? 'Недоступен' : game ? 'Продолжить' : 'Новый сад'}</span>
+              </button>)}
+            </div> : <SaveStats state={state}/>}
+            <button type="button" className="pixel-button menu-back" ref={primary} onClick={() => navigate(page === 'reset' ? 'settings' : 'home')}><Glyph name="back"/>Назад</button>
           </>}
+          {error && <p className="menu-save-error" role="alert">{error}</p>}
         </div>
       </div>
     </div>

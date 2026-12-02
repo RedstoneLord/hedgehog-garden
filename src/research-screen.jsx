@@ -194,7 +194,7 @@ function LabWorkbench({ state, selected }) {
       {completed >= 2 && <path fill="#a5c9b0" d="M18 31h3v-6h5v6h3v5H18zm11 0h3v-8h5v8h3v5H29z"/>}
       {completed >= 5 && <path fill="#dda87a" d="M105 24h2v-8h4v8h4v10h-10zm10 7h11v5h-11z"/>}
       {completed >= 9 && <path fill="#d9ca7a" d="M70 1h3v6h8v4H62V7h8zM68 12h7v3h-7z"/>}
-      {completed >= 9 && <path fill="#fff2b0" opacity=".3" d="M62 12h19l11 25H51z"/>}
+      {completed >= 9 && <path fill="#fff2b0" opacity=".3" d="M62 12h19v5h2v5h3v5h2v5h3v5H51v-5h3v-5h2v-5h3v-5h3z"/>}
     </svg>
     {material && <span className="lab-specimen" aria-label={GOODS[material].label}><Glyph name={GOODS[material].icon}/></span>}
     {assistant && <div className="lab-assistant"><HedgeSprite hedge={{quills:0,skin:0,left:true}}/><span>Копия помогает с этим проектом</span></div>}

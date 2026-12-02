@@ -14,7 +14,7 @@ export function MountainArt({ mine }) {
       <path fill="#19191e" d="M37 52V34h25v18z"/>
       <path fill="#7b4f36" d="M33 30h33v5H33zM36 35h6v17h-6zM58 35h6v17h-6z"/>
       <path fill="#aa794b" d="M34 30h31v2H34zM38 35h2v15h-2zm22 0h2v15h-2z"/>
-      <path fill="#a29a77" d="M43 47h2v9h-3zm11 0h2l2 9h-3zM43 52h13v2H43z"/>
+      <path fill="#a29a77" d="M43 47h2v9h-3v-5h1zm11 0h2v4h1v3h1v2h-3v-5h-1zM43 52h13v2H43z"/>
       <path fill="#e8b768" d="M29 37h4v5h-4zm39 0h4v5h-4z"/>
     </>}
   </svg>;
