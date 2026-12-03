@@ -212,14 +212,21 @@ const hats = {
 };
 const hatPaths = Object.fromEntries(Object.entries(hats).map(([id, rows]) => [id, pixelPaths(rows)]));
 
+const robotPalettes = {
+  1: { coat:['#203339','#53636b','#83949a','#b3c4c6','#e1ece1'], face:['#a69779','#ece5cd','#d8cbb1','#acb9a2','#788977'], light:'#8fedc9', plate:'#559c8e' },
+  2: { coat:['#2d252e','#652e38','#9a4146','#ca6053','#ef9280'], face:['#544a56','#b2a5a2','#807a86','#665765','#423b46'], light:'#ffc16e', plate:'#71313c' },
+  3: { coat:['#19212f','#28344e','#384c70','#56648c','#768db0'], face:['#41536b','#9caec0','#697c97','#536780','#293b54'], light:'#83f1fa', plate:'#283f65' },
+};
+
 export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping = false, speaking = false, eyesClosed = false, className = '' }) {
-  const coat = hedgehogVariant(hedge.quills)?.quills ?? quillColors[hedge.quills] ?? quillColors[0];
-  const tips = hedgehogVariant(hedge.quillTips)?.quills ?? quillColors[hedge.quillTips] ?? coat;
+  const robot = robotPalettes[hedge.robotModel];
+  const coat = robot?.coat ?? hedgehogVariant(hedge.quills)?.quills ?? quillColors[hedge.quills] ?? quillColors[0];
+  const tips = robot?.coat ?? hedgehogVariant(hedge.quillTips)?.quills ?? quillColors[hedge.quillTips] ?? coat;
   const face = hedgehogVariant(hedge.skin);
   const [O, D, B, C, Q] = coat;
   const [G, H] = tips.slice(-2);
-  const [S, L, M, T, P] = face?.skin ?? skinColors[hedge.skin] ?? skinColors[0];
-  const color = { O, D, B, C, Q, G, H, S, L, M, T, P, E: face?.eye ?? '#0b1417' };
+  const [S, L, M, T, P] = robot?.face ?? face?.skin ?? skinColors[hedge.skin] ?? skinColors[0];
+  const color = { O, D, B, C, Q, G, H, S, L, M, T, P, E: robot ? hedge.robotLight ? robot.light : robot.plate : face?.eye ?? '#0b1417' };
   const pose = sleeping ? 'sleeping' : walking ? 'walking' : '';
   const form = hedge.sex === 'female' ? hedgeForms.female : hedgeForms.male;
   const pixels = sleeping || eyesClosed ? form.sleeping : hedge.pose === 1 ? form.hatched : form.resting;
@@ -230,6 +237,14 @@ export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping =
         <g className="hedge-body">
           <Pixels paths={pixels} palette={color} flat={silhouette}/>
           <g className={walking && !sleeping ? 'hedge-paws' : undefined}><Pixels paths={form.feet} palette={color} flat={silhouette}/></g>
+          {robot && !hidden && <g shapeRendering="crispEdges">
+            <path fill={O} d="M5 7h6v1h2v3h-2v2H5v-1H3V9h2z"/>
+            <path fill={robot.plate} d="M5 8h6v1h1v2h-2v1H5v-1H4v-1h1z"/>
+            {hedge.robotModel === 3 && <path fill={hedge.robotLight ? robot.light : D}
+              d="M5 6h3V5h2V4h1v2H9v1H5zM10 8h1v1h-1zm5-2h1v2h-1z"/>}
+            <path fill={hedge.robotLight ? robot.light : D} d={hedge.robotModel === 1 ? 'M9 9h2v2H9zM5 9h1v2H5zm2 0h1v2H7z'
+              : hedge.robotModel === 2 ? 'M5 9h6v1H5zm1 2h4v1H6z' : 'M5 9h3V8h1v2h2v1H8v-1H5z'}/>
+          </g>}
           {hedge.pose === 2 && !hidden && <path fill={M} shapeRendering="crispEdges" d="M17 11h2v1h-2z"/>}
           {speaking && !hidden && <g className="hedge-mouth" fill={O} shapeRendering="crispEdges">
             <path className="mouth-closed" d="M18 12h2v1h-2z"/>
@@ -258,11 +273,15 @@ const amberColors = { ...artColors, D:'#35492f', M:'#4d683b', L:'#678048', l:'#a
 const canopyPaths = pixelPaths(canopy);
 const trunkPaths = pixelPaths(trunk);
 const treeFruit = [[3, 5], [7, 3], [11, 5], [5, 8], [10, 9], [2, 8], [12, 7], [7, 10], [9, 6], [5, 5]];
-export function AppleTree({ fruit, variety, grafted = false, point }) {
+export function AppleTree({ fruit, variety, grafted = false, rootstock = false, point }) {
   const base = variety === 'forest' ? { ...artColors, D:'#244539', L:'#477f55', R:'#a94a71', H:'#e6a0a3' } : variety === 'gold' ? amberColors : artColors;
   const palette = tintFoliage(base, ['D','M','L','l','m'], point);
   return <svg viewBox="0 0 16 18" aria-hidden="true" className="tree-sprite">
-    <g transform="translate(0 12)"><Pixels paths={trunkPaths} palette={palette}/></g>
+    <g transform="translate(0 12)" shapeRendering="crispEdges">
+      {rootstock && <path fill={palette.C} d="M6 2h4v2h2v1H4V4h2z"/>}
+      <Pixels paths={trunkPaths} palette={palette}/>
+      {rootstock && <path fill={palette.k} d="M7 2h2v2H7zm2 2h2v1H9z"/>}
+    </g>
     {grafted && <path className="tree-graft" d="M7 13h2v1h1v1H7z" fill={variety === 'gold' ? '#ecbf69' : '#c57051'} shapeRendering="crispEdges"/>}
     <g className="tree-crown">
       <Pixels paths={canopyPaths} palette={palette}/>

@@ -249,7 +249,7 @@ function baseRoute(from, to) {
   return remember(cache, key, route);
 }
 
-function projectRoad(point, road) {
+export function projectRoad(point, road) {
   const { from, to } = road;
   const dx = to.x - from.x, dy = to.y - from.y;
   const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy)));

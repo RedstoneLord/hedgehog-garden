@@ -1,3 +1,5 @@
+import { centerStatus, robotCenters } from './robotics.js';
+import { terminalSides } from './contracts.js';
 import { FARM_BALANCE } from './config.js';
 import { SCIENTIST_GOODS, SCIENTIST_PRICE, scientistStall } from './commission.js';
 import { PRODUCTION_PRICE, stockCount } from './industry.js';
@@ -97,5 +99,22 @@ export function gardenGoals(state) {
         { kind:'research', label:'Исследования' }));
     }
   }
+  const terminal = terminalSides(state)[0];
+  const center = robotCenters(state)[0];
+  const plot = state.orchards[0];
+  if (!industry.roads.length) goals.push(goal('connect-road','Соедини станцию с дорогой','В «Хозяйстве» открой дорожный инструмент. Проведи отрезок от дороги до входа в станцию.',
+    {kind:'placement',mode:'build:road',label:'Дорожный инструмент'}));
+  if (!state.contracts?.completed) goals.push(terminal ? goal('first-contract','Отправь первый груз','Выбери заказ на станции. Доставь продукты вручную или поручи доставку рабочим.',
+    {kind:'station',id:terminal.id,label:'Грузовая станция'}) : goal('first-terminal','Поставь грузовую станцию','Долгие контракты доступны на станции у дороги или на причале у реки.',
+    {kind:'build',label:'Строительство'}));
+  if (hasResearch(state,'loadingYard') && !state.orchards.some(plot => plot.yardTransfers)) goals.push(goal('faster-basket','Освободи полную корзину','Подключённый сборочный двор складывает корзины на стойку, пока сборщики продолжают работу.',
+    {kind:'plot',id:plot.id,label:'Улучшения участка'}));
+  if (hasResearch(state,'plantingRows') && !state.orchards.some(plot => plot.rows !== undefined)) goals.push(goal('first-rows','Разметь постоянные ряды','Открой улучшения участка и посмотри схему. Все растения и оставшееся время созревания сохранятся.',
+    {kind:'plot',id:plot.id,label:'Улучшения участка'}));
+  if (hasResearch(state,'robotics') && !state.robotics?.units.length) goals.push(center
+    ? goal('first-robot','Собери робота',centerStatus(state,center) === 'online' ? 'Подготовь детали и нажми «Собрать робота» в дата-центре.' : 'Дата-центру нужны электричество и вода из реки или насоса.',
+      {kind:'robot',id:center.id,label:'Дата-центр'})
+    : goal('first-center','Поставь дата-центр','В «Исследованиях» открой стройку и поставь дата-центр у воды.',
+      {kind:'research',label:'Исследования'}));
   return goals;
 }

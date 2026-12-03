@@ -1,3 +1,4 @@
+import { PLOT_RETROFITS } from './config.js';
 import { BATTERY_CAPACITIES, POWER_BALANCE, POWER_OUTPUT, RESEARCH_REWARDS, SCIENTIST_DELIVERY,
   WORKER_DEVELOPMENT } from './config.js';
 import { ingredientSources, visibleResearchProjects } from './discovery-copy.js';
@@ -9,7 +10,7 @@ import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliveryStatus, scientistDemand, scientistReady } from './commission.js';
-import { availableForDevelopment, pairingAt, pairingInProgress, reservedHousing, trainerStudent } from './development.js';
+import { availableForDevelopment, pairingAt, pairingInProgress, reservedHousing, trainerCapacity, trainerStudent, trainerStudents } from './development.js';
 import { workerSex } from './hedgehog-sex.js';
 import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 import { hedgehogLookLabel } from './hedgehog-look.js';
@@ -338,6 +339,9 @@ function StationActions({ state, site, dispatch }) {
   const [workerId, setWorker] = useState(null);
   const worker = state.workers.find(worker => worker.id === workerId);
   const send = (action, fields = {}) => dispatch(action,{id:site.id, ...fields});
+  if (site.kind === 'tower') return <><p>Запас воды · {site.tank ?? 0}/{site.largeTank ? PLOT_RETROFITS.tower.largeCap : PLOT_RETROFITS.tower.cap}</p>
+    {!site.largeTank && <button className="pixel-button" type="button" disabled={state.trade.coins < PLOT_RETROFITS.tower.upgradeCoins}
+      onClick={() => send('upgradeWaterTower')}>Увеличить бак · {PLOT_RETROFITS.tower.upgradeCoins} монет</button>}</>;
   if (site.kind === 'mating') return <PairingStation state={state} site={site} dispatch={dispatch}/>;
   if (site.kind === 'puzzle') return <ChallengeDesk state={state} dispatch={dispatch} stationId={site.id}/>;
   if (site.kind === 'generator') return <>
@@ -357,11 +361,13 @@ function StationActions({ state, site, dispatch }) {
       {outcome?.id === site.id && <p role="status">{outcome.won ? 'Выигрыш +' : 'Проигрыш −'}{outcome.stake}</p>}</>;
   }
   if (!['trainer','wardrobe'].includes(site.kind)) return null;
-  const training = site.kind === 'trainer' && trainerStudent(state,site.id);
-  if (training) return <><p>{training.name}</p><TrainingStatus state={state} worker={training}/></>;
+  const training = site.kind === 'trainer' ? trainerStudents(state,site.id) : [];
+  const courses = training.map(student => <section key={student.id}><b>{student.name}</b><TrainingStatus state={state} worker={student}/></section>);
+  if (training.length >= trainerCapacity(state)) return courses;
   const workers = state.workers.map(candidate => ({value:candidate.id,label:candidate.name,
     disabled:site.kind === 'trainer' && !availableForDevelopment(state,candidate)}));
   return <>
+    {courses}
     <GameSelect label="Ёжик" value={workerId} options={workers} onChange={setWorker}/>
     {site.kind === 'trainer' && <TrainingCourse key={workerId} state={state} worker={worker} site={site} dispatch={dispatch}/>}
     {site.kind === 'wardrobe' && (worker?.wardrobe ? <div className="research-actions wardrobe-choices">
@@ -398,6 +404,11 @@ export function PerkReveal({ state, event, dispatch }) {
 }
 
 const buildingDescriptions = {
+  tower:'Накапливает воду из работающего насоса. Поливает посевы при перебоях.',
+  fieldLab:'Ускоряет исследование и показывает, чем занят полевой работник.',
+  roadShelter:'Ускоряет пешую доставку поблизости.',
+  dataCenter:'Собирает роботов и хранит общую память сети. Для охлаждения нужны река поблизости или работающий насос.',
+  robotCharger:'Заряжает роботов вдали от дата-центра.',
   lab:'Ручные задачи доступны сразу. Ёжику-исследователю нужно питание.',
   generator:state => `Мощность ${POWER_OUTPUT.generator}. Работает на угле и топливе${hasResearch(state,'biofuel') ? ', а также на биотопливе' : ''}.`,
   pole:'Соединяет сеть и подключает постройки рядом.',
@@ -420,17 +431,18 @@ const buildingDescriptions = {
 };
 
 const buildingGroups = [
-  ['lab','Лаборатории',['lab']],
+  ['lab','Лаборатории',['lab','fieldLab']],
   ['grid','Электросеть',['generator','pole','battery','wheel','turbine']],
-  ['irrigation','Полив',['pump']],
+  ['irrigation','Полив',['pump','tower']],
+  ['robotics','Роботы',['dataCenter','robotCharger']],
   ['workforce','Ёжики',['trainer','mating','wardrobe']],
   ['leisure','Досуг',['puzzle','chance','playset']],
-  ['decoration','Украшения',['bench','gardenPath','gardenFence','flowers','sign','shelter','statue','lounge','lamp','square']],
+  ['decoration','Украшения',['bench','gardenPath','gardenFence','flowers','sign','shelter','statue','lounge','lamp','square','roadShelter']],
 ];
 const buildingCategory = kind => buildingGroups.find(([, , kinds]) => kinds.includes(kind))?.[0];
 const availableGroups = kinds => buildingGroups.filter(([, , members]) => members.some(kind => kinds.includes(kind)));
 
-export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild, onFocus }) {
+export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild, onFocus, onRobots }) {
   const dialog = useRef(null);
   const details = useRef(null);
   const [tab, setTab] = useState(initialSite ? 'stations' : 'tree');
@@ -511,12 +523,14 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
           <h3 className="receipt-anchor">{stationLabel(station)}
             <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === station.id)} className="panel-receipts"/>
           </h3>
-          {electricity && ['lab','pump','lamp'].includes(station.kind) && <p>{net ? `Питание · ${Math.round((station.power ?? 0) * 100)}%` : 'Вне зоны сети'}</p>}
+          {electricity && ['lab','fieldLab','pump','lamp','dataCenter','robotCharger'].includes(station.kind) && <p>{net ? `Питание · ${Math.round((station.power ?? 0) * 100)}%` : 'Вне зоны сети'}</p>}
           {chargeCapacity(station) > 0 && <p>Заряд · {Math.floor(station.charge ?? 0)} / {chargeCapacity(station)}</p>}
           {hasResearch(state,'metering') && net && <p>Сеть · {net.nodes.length} узл. · Запрос {net.nodes[0].grid?.demand ?? 0} ед. · Доступно {Math.round(net.nodes[0].grid?.supply ?? 0)} ед.</p>}
           {station.kind === 'lab' && <p>{electricity && 'Подключи лабораторию к сети и назначь исследователя. Он будет работать над выбранным проектом. '}
             У материалов в карточках проектов есть подсказки «Где найти?». Часть образцов привозят из экспедиций.</p>}
           <div className="research-actions"><button type="button" className="pixel-button mini" onClick={() => onFocus(station)}>Показать на карте</button></div>
+          {['dataCenter','robotCharger'].includes(station.kind) &&
+            <button type="button" className="pixel-button" onClick={() => onRobots(station.id)}>Открыть сеть роботов</button>}
           <StationActions state={state} site={station} dispatch={dispatch}/>
         </section>}
       </div>}

@@ -2,7 +2,7 @@ import { INDUSTRY_BALANCE, UNIQUE_EFFECTS, FLOWER_BALANCE, FLOWER_SPEED, PERK_TI
   UNIQUE_JOB_PERKS as uniqueJobs } from './config.js';
 export const PERKS = Object.fromEntries(byTier.flatMap((entries, i) => entries.map(([id, name, desc, icon, effects]) =>
   [id, { name, desc, icon, tier: PERK_TIERS[i].id, effects }])));
-const multipliers = new Set(['speed','rest','harvest','endurance','haul','drive','research','wear','craft','service','mine','repair','training']);
+const multipliers = new Set(['speed','rest','harvest','endurance','haul','drive','research','wear','craft','service','mine','repair','training','harvestStamina','hitch','setup','coopPace','replant']);
 export function perkEffect(worker, key, fallback = 0) {
   const values = workerPerks(worker).map(id => PERKS[id]?.effects[key]).filter(value => value !== undefined);
   if (!values.length) return fallback;
@@ -56,12 +56,19 @@ const jobNotes = {
   refuel: [['driver'], value => `+${value} ед. топлива при заправке трактора.`],
   training: [['training'], value => `На ${percent(1 - value)}% меньше времени на тренировку.`],
 };
-const rolesForUnique = { harvest:['auto','collect'], scout:['scout'], haul:['auto','haul'], restock:['restock','courier','porter'] };
+const rolesForUnique = { basketSwap:['auto','haul'],terminal:['driver','courier'],backupFuel:['operator'], harvest:['auto','collect'], scout:['scout'], haul:['auto','haul'], restock:['restock','courier','porter'] };
 const uniqueRoles = Object.fromEntries(Object.entries(uniqueJobs).map(([job,perk]) => [perk[0], rolesForUnique[job] ?? [job]]));
 
+const knownNeeds = {
+  cleanTable:['maker'],cleanMix:['maker'],reliefShift:['maker'],shiftOwner:['maker'],soloWorks:['maker'],
+  packedLoad:['courier','porter'], preciseDock:['driver','courier'],quietMechanic:['operator'],soloSchool:['training'],
+};
 export function perkDescription(id, jobs, hideUndiscovered = false) {
   const perk = PERKS[id];
   if (!perk) return '';
+  if (hideUndiscovered && knownNeeds[id] && !knownNeeds[id].some(role => jobs.has(role))) {
+    return 'Эффект откроется, когда этот вид работы станет доступен.';
+  }
   if (perk.tier === 'unique') {
     if (hideUndiscovered && !uniqueRoles[id].some(role => jobs.has(role))) {
       return 'Эффект откроется, когда этот вид работы станет доступен.';

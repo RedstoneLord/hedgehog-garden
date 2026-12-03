@@ -13,6 +13,13 @@ const art = {
   silverTongue:['stall','amber','coin'], bridgekeeper:['bridge','violet','basket'], longHauler:['crateStack','red','boot'], roadCaptain:['tractor','aqua','speed'],
   batchMaster:['tray','amber','plus'], sharpBuyer:['jar','leaf','discount'], stoneListener:['pick','violet','coal'], brightSpark:['flask','cyan','bolt'],
   steadyCurrent:['generator','red','shield'],
+  steadyRhythm:['paw','leaf','heart'], softHitch:['basket','aqua','speed'], cleanTable:['tray','amber','check'],
+  handoff:['hands','aqua','crate'], packedLoad:['crateStack','leaf','plus'], goodBreakfast:['heart','amber','sun'],
+  cleanMix:['jar','cyan','plus'], lightHitch:['basket','violet','speed'], preciseDock:['bridge','aqua','bolt'],
+  reliefShift:['hourglass','amber','paw'], quietMechanic:['generator','violet','shield'], distantPartner:['hands','cyan','speed'],
+  crewChief:['crateStack','amber','paw'], shiftOwner:['tray','red','bolt'], transplantMaster:['trees','leaf','sprout'],
+  gardenHeart:['wateringCan','leaf','heart'], soloWorks:['tray','rose','plus'], soloSchool:['flask','aqua','star'],
+  instantBasket:['basket','cyan','bolt'], ferryKeeper:['bridge','violet','shield'], reserveShift:['generator','amber','bolt'],
 };
 const palettes = {
   amber:['#27162f','#74324b','#b8543a','#fc962d','#ffcf59','#fff0b5'],

@@ -1,3 +1,4 @@
+import { GOODS } from './config.js';
 import { statDescription } from './discovery-copy.js';
 import { researchUnlocked } from './commission.js';
 import { researchSite, researchSites, stationLabel } from './research.js';
@@ -206,6 +207,9 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign, onIn
       {(perks.length === 3 ? perks : [null]).map(replace => <button key={replace ?? 'empty'} type="button" className="pixel-button mini"
         onClick={() => dispatch('replacePerk',{id:worker.id,earn:key,replace})}>{replace ? `Заменить «${PERKS[replace].name}»` : 'Добавить перк'}</button>)}
     </section>)}
+    {worker.trainingPerk && <button className="pixel-button mini" type="button"
+      onClick={() => dispatch('declineTrainingPerk',{id:worker.id})}>Отклонить перк с тренировки</button>}
+    {worker.lastMeal && <p>Последняя еда · {GOODS[worker.lastMeal]?.label ?? 'Обед'}</p>}
     <JobAdvice places={places} worker={worker}/>
     {researchUnlocked(state) && <section className="profile-assignment">
       {worker.retirePending ? <p>Заканчивает рейс перед отдыхом.</p> : confirm ? <>

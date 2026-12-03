@@ -1,6 +1,6 @@
 import { POWER_BALANCE as power, RESEARCH_REWARDS as rewards, RESEARCH_PROGRESS as pacing, RECRUITMENT, PROJECTS, RESEARCH_BUILDINGS, LEGACY_RECIPE_RESEARCH,
   FUELS, WIRE_RANGE, GRID_COVERAGE, POWER_OUTPUT as output, POWER_CONSUMPTION as consumerTypes,
-  BATTERY_CAPACITIES as capacities } from './config.js';
+  BATTERY_CAPACITIES as capacities, ROBOTICS, ESTATE_MODERN, PLOT_RETROFITS } from './config.js';
 import { movementPerks, perkEffect, workerPerks } from './perks.js';
 import { researchUnlocked } from './commission.js';
 import { HOUSE, isFieldCrop, skilledWorkRate } from './orchard.js';
@@ -8,7 +8,8 @@ import { adjustStock, canCraft, GOODS, industryStations, nearestHome, homeStock,
 import { distance, followRoute } from './routes.js';
 import { regionAt, riverDistance, terrainKind, WORLD } from './terrain.js';
 import { recordReceipt } from './resource-receipts.js';
-import { hasDiscovery } from './expeditions.js';
+import { coolingAvailable } from './robotics.js';
+import { hasDiscovery, riverDry } from './expeditions.js';
 import { recordWork } from './worker-records.js';
 import { correctResearchAnswer, makeLeisureChallenge, makeResearchChallenge } from './research-challenges.js';
 
@@ -25,7 +26,7 @@ export const stationLabel = site => RESEARCH_BUILDINGS[site.kind]?.[0] ?? '';
 export const wireRange = state => state.upgrades.includes('insulatedPoles') ? WIRE_RANGE * power.insulation : WIRE_RANGE;
 export const fuelCapacity = state => hasResearch(state, 'controls') ? power.controlsFuelCapacity : power.fuelCapacity;
 const workerAt = (worker, site) => distance(worker, site) < power.pickupRadius;
-const typeFor = { lab:'researcher', generator:'operator' };
+const typeFor = { lab:'researcher', fieldLab:'researcher', generator:'operator' };
 
 export function researchWorkplaces(state) {
   return researchSites(state).filter(site => typeFor[site.kind]).map(site => ({
@@ -200,6 +201,13 @@ export const researchActions = {
       ...(kind === 'generator' ? { fuel: 'coal', stock: {}, charge: 0, wear: 0 } : kind === 'battery' ? { charge: 0 } : {}) });
     return true;
   },
+  upgradeWaterTower(state,{id}) {
+    const site = researchSite(state,id);
+    if (site?.kind !== 'tower' || site.largeTank || state.trade.coins < PLOT_RETROFITS.tower.upgradeCoins) return false;
+    state.trade.coins -= PLOT_RETROFITS.tower.upgradeCoins;
+    site.largeTank = true;
+    return true;
+  },
   selectFuel(state, { id, key }) {
     const site = researchSite(state,id);
     if (site?.kind !== 'generator' || !Object.hasOwn(FUELS,key) || key === 'biofuel' && !hasResearch(state,key)) return false;
@@ -273,7 +281,7 @@ export function powerNetworks(state) {
 }
 export function gridPlacement(state, kind, point) {
   const connector = ['generator','pole','battery','wheel','turbine'].includes(kind);
-  const consumer = kind === 'lab' || kind === 'lamp' || kind === 'pump';
+  const consumer = Object.hasOwn(consumerTypes,kind);
   if (!connector && !consumer) return null;
   const range = connector ? wireRange(state) : GRID_COVERAGE;
   const nets = powerNetworks(state).filter(net => net.nodes.some(site => distance(point,site) <= range));
@@ -316,6 +324,9 @@ export function advanceResearch(state, seconds, plan, water, earned) {
   const quote = project && researchQuote(project);
   if (projectProgress) projectProgress.time = Math.min(quote.time, projectProgress.time + Math.round(seconds*1000));
   const researching = projectProgress && projectProgress.points < quote.points;
+  const robotLabs = new Set((state.robotics?.units ?? []).flatMap(({task}) =>
+    task?.kind === 'research' && task.working && task.project === project
+      && !state.workers.some(worker => worker.siteId === task.to && worker.workRole === 'researcher') ? [task.to] : []));
   const sites = researchSites(state);
   if (!sites.length && !state.industry.workshops.some(site => site.electric)) return;
   const busy = new Set(state.jobs.flatMap(job => job.workers));
@@ -325,6 +336,15 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     const site = researchSite(state,worker.siteId);
     if (!site || atSite.has(site.id)) continue;
     if (site.kind === 'generator') {
+      if (!worker.powerCargo && workerAt(worker,site) && perkEffect(worker,'switchFuel')
+        && !fuelSeconds(site) && !stockCount(state,site.fuel)) {
+        const alternative = Object.keys(FUELS).find(item => item !== site.fuel && (item !== 'biofuel' || hasResearch(state,item))
+          && ((site.stock[item] ?? 0) > 0 || stockCount(state,item) > 0));
+        if (alternative) {
+          site.fuel = alternative;
+          worker.perkCue = 'reserveShift'; worker.perkCueUntil = state.time + 1350;
+        }
+      }
       if (worker.powerCargo) {
         if (workerAt(worker,site)) {
           const { key, amount } = worker.powerCargo;
@@ -333,6 +353,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
           recordReceipt(state, site.id, GOODS[key].icon, accepted);
           if (amount > accepted) adjustStock(state,key,amount - accepted,nearestHome(state,site));
           delete worker.powerCargo;
+          if (accepted) earned?.(worker,'backupFuel');
         }
       } else if (!site.broken && (site.stock[site.fuel] ?? 0) < power.generatorReorder) {
         const home = nearestHome(state,site,site.fuel);
@@ -354,7 +375,11 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     if (!route || route.x !== target.x || route.y !== target.y) worker.researchRoute = plan(worker,target);
     if (worker.researchRoute) followRoute(worker,worker.researchRoute,(power.operatorSpeed + (worker.stats.speed - RECRUITMENT.defaultStat) * power.operatorSpeedPerStat) * movementPerks(state,worker),seconds,state.industry.roads);
   }
-  for (const site of [...sites,...state.industry.workshops.filter(site => site.electric)]) { site.power = 0; if (output[site.kind]) site.output = 0; }
+  for (const site of [...sites,...state.industry.workshops.filter(site => site.electric)]) {
+    site.power = 0;
+    if (site.kind === 'robotCharger') site.availablePower = 0;
+    if (output[site.kind]) site.output = 0;
+  }
   const networks = powerNetworks(state);
   const powerHedgehogs = state.workers.filter(worker => workerPerks(worker).includes('steadyCurrent'));
   const personalSupply = new Map();
@@ -368,15 +393,29 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     if (nearest) personalSupply.set(nearest,(personalSupply.get(nearest) ?? 0) + power.currentPower);
   }
   for (const net of networks) {
-    const want = site => site.kind === 'lab' ? (researching && atSite.has(site.id) ? consumerTypes.lab : 0)
+    const want = site => ['lab','fieldLab'].includes(site.kind) ? (researching && (atSite.has(site.id) || robotLabs.has(site.id)) ? consumerTypes.lab : 0)
+      : site.kind === 'dataCenter' && !coolingAvailable(state,site,false) ? 0
+      : site.kind === 'robotCharger' && !state.robotics?.units.some(robot => robot.charge?.id === site.id
+        && distance(robot,site) <= 1 && robot.battery < ROBOTICS.fullEnough) ? 0
       : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? power.efficientPumpDemand : consumerTypes[site.kind] ?? workshopDemand(state,site);
-    net.demand = net.consumers.reduce((sum,site) => sum + want(site),0);
+    const required = new Map(net.consumers.map(site => [site,want(site)]));
+    net.demand = [...required.values()].reduce((sum,value) => sum + value,0);
     const generators = net.nodes.filter(site => site.kind === 'generator' && !site.broken);
     const banks = net.nodes.filter(site => chargeCapacity(site));
     const renewable = net.nodes.reduce((sum,site) => sum + (site.kind === 'wheel' ? output.wheel : site.kind === 'turbine' ? output.turbine : 0),personalSupply.get(net) ?? 0);
     const thermal = generators.map(site => [site, Math.min(output.generator, output.generator * fuelSeconds(site) / seconds)]);
     for (const site of net.nodes) if (['wheel','turbine'].includes(site.kind)) site.output = output[site.kind];
     net.supply = renewable + thermal.reduce((sum,[,cap]) => sum + cap,0);
+    const suspended = new Set();
+    if (hasResearch(state,'overloadProtection') && net.supply < net.demand) {
+      for (const [site,need] of required) {
+        if (net.demand <= net.supply) break;
+        if (need && ['lamp','robotCharger'].includes(site.kind)) {
+          net.demand -= need;
+          suspended.add(site);
+        }
+      }
+    }
     let remaining = Math.max(0,net.demand - renewable);
     const charging = net.demand > 0 && net.supply >= net.demand
       ? Math.min(power.batteryChargeRate,banks.reduce((sum,site) => sum + (chargeCapacity(site) - (site.charge ?? 0)) / seconds,0)) : 0;
@@ -388,7 +427,10 @@ export function advanceResearch(state, seconds, plan, water, earned) {
       if (spent) useFuel(site,seconds * spent / output.generator);
       const operator = atSite.get(site.id);
       if (spent && !powerHedgehogs.some(worker => distance(worker,site) <= power.currentProtectionRadius)) {
-        site.wear = (site.wear ?? 0) + seconds * spent / output.generator * (operator ? power.operatorWear * perkEffect(operator,'wear',1) : 1);
+        site.wear = (site.wear ?? 0) + seconds * spent / output.generator * (operator ? power.operatorWear * perkEffect(operator,'wear',1) : 1)
+          * (state.upgrades.includes('longCouplings') ? ESTATE_MODERN.spareRepairWear : 1)
+          * (hasResearch(state,'overloadProtection') ? ESTATE_MODERN.poolWear : 1)
+          * (state.upgrades.includes('powerPatrol') ? ESTATE_MODERN.patrolWear : 1);
         if (site.wear >= (hasResearch(state,'bearings') ? power.bearingBreakWear : power.baseBreakWear)) site.broken = true;
         if (operator && Math.floor(site.wear / power.maintenanceInterval) > Math.floor((site.wear - seconds * spent / output.generator * power.operatorWear) / power.maintenanceInterval)) earned?.(operator,'operator');
       }
@@ -408,7 +450,10 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     }
     for (const node of net.nodes) node.grid = { supply:net.supply, demand:net.demand };
     net.fraction = net.demand ? (net.demand - storageNeed) / net.demand : 0;
-    for (const site of net.consumers) site.power = net.fraction;
+    for (const site of net.consumers) {
+      site.power = suspended.has(site) ? 0 : net.fraction;
+      if (site.kind === 'robotCharger') site.availablePower = Math.min(1,net.supply / Math.max(net.demand,consumerTypes.robotCharger));
+    }
   }
   for (const site of sites) {
     const operator = atSite.get(site.id);
@@ -419,18 +464,48 @@ export function advanceResearch(state, seconds, plan, water, earned) {
         recordWork(state,operator,'repairs',1);
         earned?.(operator,'operator');
       }
-    } else if (site.kind === 'lab' && operator && site.power && researching) {
-      const rate = (hasResearch(state,'labExpansion') ? power.labExpansionRate : 1) * perkEffect(operator,'research',1)
+    } else if (operator && site.kind === 'generator' && !site.broken && perkEffect(operator,'preventive')
+      && site.wear >= power.baseBreakWear * ESTATE_MODERN.preventiveThreshold && stockCount(state,'coal') >= ESTATE_MODERN.preventiveCoal) {
+      adjustStock(state,'coal',-ESTATE_MODERN.preventiveCoal);
+      site.wear -= ESTATE_MODERN.preventiveWear;
+      operator.perkCue = 'quietMechanic'; operator.perkCueUntil = state.time + 1200;
+    } else if (['lab','fieldLab'].includes(site.kind) && (operator || robotLabs.has(site.id)) && site.power && researching) {
+      const rate = !operator ? ROBOTICS.labRate : (hasResearch(state,'labExpansion') ? power.labExpansionRate : 1) * perkEffect(operator,'research',1)
         * skilledWorkRate(operator,'foraging',power.labForagingRate) * (state.upgrades.includes('fieldNotes') ? power.fieldNotesRate : 1);
       const assistant = workerPerks(operator).includes('brightSpark') ? 1 / power.assistantWorkPerRP : 0;
-      const amount = addProjectPoints(state,project,seconds * site.power * (rate / power.labWorkPerRP + assistant));
+      const amount = addProjectPoints(state,project,seconds * site.power * (rate / power.labWorkPerRP + assistant)
+        * (site.kind === 'fieldLab' ? ESTATE_MODERN.fieldLabRate : 1) * (state.upgrades.includes('fieldObservations') ? ESTATE_MODERN.fieldStudyRate : 1));
+      if (!operator) {
+        const robot = state.robotics.units.find(({task}) => task?.kind === 'research' && task.to === site.id && task.working);
+        if (robot) robot.task.study = (robot.task.study ?? 0) + amount;
+      }
       const total = (site.reportWork ?? 0) + amount;
       const reward = Math.floor(total + Number.EPSILON);
       site.reportWork = total - reward;
       if (reward) {
         recordWork(state,operator,'research',reward);
         recordReceipt(state,site.id,'flask',reward);
-        earned?.(operator,'researcher');
+        if (operator) earned?.(operator,'researcher');
+      }
+    } else if (site.kind === 'tower') {
+      const { cycle,cap,largeCap,pumpReach,radius,fillPerCycle,plantGraceMs } = PLOT_RETROFITS.tower;
+      site.tankAt ??= state.time + cycle * 1000;
+      if (state.time < site.tankAt) continue;
+      site.tankAt = state.time + cycle * 1000;
+      if (!riverDry(state) && sites.some(pump => pump.kind === 'pump' && pump.power && distance(site,pump) <= pumpReach)) {
+        site.tank = Math.min(site.largeTank ? largeCap : cap,(site.tank ?? 0) + fillPerCycle);
+      }
+      for (const tree of state.trees) {
+        if (!site.tank) break;
+        if (!isFieldCrop(tree.variety) || tree.fruit || distance(tree,site) > radius) continue;
+        if (tree.readyAt === null) {
+          site.tank--;
+          tree.tankWaterUntil = state.time + plantGraceMs;
+          water(tree,true);
+        } else if (riverDry(state) && !(tree.tankWaterUntil > state.time)) {
+          site.tank--;
+          tree.tankWaterUntil = state.time + plantGraceMs;
+        }
       }
     } else if (site.kind === 'pump' && site.power) {
       site.work = (site.work ?? 0) + seconds * site.power;

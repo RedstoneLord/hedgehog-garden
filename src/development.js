@@ -1,4 +1,4 @@
-import { WORKER_DEVELOPMENT as development, UNIQUE_EFFECTS, RECRUITMENT, PERK_WEIGHT_TOTAL, RETIRE_WINDOW } from './config.js';
+import { ESTATE_MODERN, WORKER_DEVELOPMENT as development, UNIQUE_EFFECTS, RECRUITMENT, PERK_WEIGHT_TOTAL, RETIRE_WINDOW } from './config.js';
 import { researchUnlocked } from './commission.js';
 import { adjustStock, housingCapacity, nearestHome, stockCount } from './industry.js';
 import { HOUSE, DEFAULT_STATS } from './orchard.js';
@@ -19,7 +19,10 @@ function draw(state) {
 const pick = (state,list) => list[Math.floor(draw(state) * list.length)];
 export function trainingCost(state, worker, stat) {
   const level = worker?.stats[stat] ?? development.maxStat;
-  const duration = Math.round(development.trainBaseMs * (level + 1) ** development.trainGrowth * (level < development.apprenticeLevel && state.upgrades.includes('apprenticeship') ? development.apprenticeMultiplier : 1) * perkEffect(worker,'training',1));
+  const mentor = hasResearch(state,'mentoring') && state.workers.some(other => other !== worker
+    && other.stats[stat] >= Math.max(ESTATE_MODERN.restMentorLevel,level+3) && other.sleepUntil === null);
+  const duration = Math.round((mentor ? ESTATE_MODERN.mentorFactor : 1)
+    * (state.upgrades.includes('coursePrep') ? ESTATE_MODERN.fatigueStudyFactor : 1) * development.trainBaseMs * (level + 1) ** development.trainGrowth * (level < development.apprenticeLevel && state.upgrades.includes('apprenticeship') ? development.apprenticeMultiplier : 1) * perkEffect(worker,'training',1));
   return { duration, materials: level >= development.advancedMaterialLevel ? Math.ceil((level - development.provisionStartLevel) * development.provisionsPerLevel * (state.upgrades.includes('instructorBench') ? development.benchMultiplier : 1)) : 0,
     available: level < development.maxStat && (level < development.advancedLevel || hasResearch(state,'advancedCourses')) };
 }
@@ -59,19 +62,24 @@ const present = (state, id) => state.workers.find(worker => worker.id === id);
 const validSite = (state, id, kind) => researchSite(state,id)?.kind === kind;
 export const availableForDevelopment = (state, worker) =>
   Boolean(worker && !worker.train && !worker.pairing && !worker.retirePending && !busy(state,worker));
+export const trainerStudents = (state,id) => state.workers.filter(worker => worker.train?.siteId === id);
+export const trainerCapacity = state => 1 + Number(hasResearch(state,'masterSchool'))
+  + (state.workers.some(worker => workerPerks(worker).includes('soloSchool') && worker.sleepUntil === null) ? ESTATE_MODERN.schoolBonus : 0);
 export const trainerStudent = (state, siteId) => state.workers.find(worker => worker.train?.siteId === siteId);
 export const pairingAt = (state, id) => state.pairingJobs?.find(job => job.siteId === id);
 export const pairingInProgress = (state, id) => pairingAt(state,id)?.until > state.time;
 export const developmentActions = {
-  startTraining(state, { id, siteId, stat }) {
+  startTraining(state, { id, siteId, stat, repeat = 1, perk = false }) {
     const worker = present(state,id);
     if (!Object.hasOwn(DEFAULT_STATS,stat) || !availableForDevelopment(state,worker)
-      || !validSite(state,siteId,'trainer') || trainerStudent(state,siteId)) return false;
+      || !validSite(state,siteId,'trainer') || trainerStudents(state,siteId).length >= trainerCapacity(state)
+      || !Number.isInteger(repeat) || repeat < 1 || repeat > ESTATE_MODERN.scheduleMax
+      || repeat > 1 && !hasResearch(state,'trainingSchedule') || typeof perk !== 'boolean') return false;
     const quote = trainingCost(state,worker,stat);
     if (!quote.available || stockCount(state,'provisions') < quote.materials) return false;
     adjustStock(state,'provisions',-quote.materials);
     worker.originalStats ??= { ...worker.stats };
-    worker.train = { stat, siteId, duration:quote.duration };
+    worker.train = { stat, siteId, duration:quote.duration, repeat, perk };
     worker.stayAt = siteId;
     return true;
   },
@@ -133,6 +141,14 @@ export const developmentActions = {
     if (!worker?.pendingPerks?.includes(earn) || perks.includes(earn) || (perks.length >= UNIQUE_EFFECTS.maxPerks && !perks.includes(replace))) return false;
     worker.perks = perks.length >= UNIQUE_EFFECTS.maxPerks ? perks.map(perk => perk === replace ? earn : perk) : [...perks,earn];
     worker.pendingPerks = worker.pendingPerks.filter(perk => perk !== earn);
+    if (worker.trainingPerk === earn) delete worker.trainingPerk;
+    return true;
+  },
+  declineTrainingPerk(state,{id}) {
+    const worker = present(state,id);
+    if (!worker?.trainingPerk) return false;
+    worker.pendingPerks = worker.pendingPerks.filter(key => key !== worker.trainingPerk);
+    delete worker.trainingPerk;
     return true;
   },
   dismissPerkReveal(state, { id }) {
@@ -158,6 +174,27 @@ export function expireLodge(state, now = Date.now()) {
     return false;
   });
 }
+const effectsForCourse = {
+  speed:['speed','drive','haul','coopPace'],strength:['carry','cargo','shortCargo','crew'],
+  endurance:['stamina','endurance','rest','meal','harvestStamina'],dexterity:['harvest','craft','setup','jarRecycle'],
+  handling:['service','hitch','repair','doubleBasket'],foraging:['detect','research','extraWater','extraBerries'],
+};
+function recommendTrainingPerk(state,worker,stat) {
+  if (worker.trainingPerk || worker.stats[stat] % ESTATE_MODERN.trainingPerkStep !== 0 || draw(state) >= ESTATE_MODERN.trainingPerkChance) return;
+  const eligible = key => !workerPerks(worker).includes(key) && !worker.pendingPerks?.includes(key);
+  let candidate;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const perk = rollPerk(draw(state)*PERK_WEIGHT_TOTAL,draw(state));
+    if (!eligible(perk)) continue;
+    candidate ??= perk;
+    if (effectsForCourse[stat]?.some(effect => Object.hasOwn(PERKS[perk].effects,effect))) { candidate = perk; break; }
+  }
+  if (!candidate) return;
+  worker.trainingPerk = candidate;
+  (worker.pendingPerks ??= []).push(candidate);
+  state.notice = {text:`${worker.name} может освоить перк «${PERKS[candidate].name}».`,symbol:'arrowUp',at:state.time,serial:state.nextId++};
+}
+
 export function advanceDevelopment(state, seconds, plan, createWorker, applyAssignment, maxStamina, now = Date.now()) {
   expireLodge(state,now);
   const at = (worker,site) => {
@@ -175,6 +212,10 @@ export function advanceDevelopment(state, seconds, plan, createWorker, applyAssi
         worker.stats[course.stat] = bounded(worker.stats[course.stat] + 1);
         worker.stamina = Math.min(worker.stamina,maxStamina(worker));
         delete worker.train;
+        if (course.perk) recommendTrainingPerk(state,worker,course.stat);
+        if (course.repeat > 1 && !worker.pendingAssignment) developmentActions.startTraining(state,{
+          id:worker.id,siteId:course.siteId,stat:course.stat,repeat:course.repeat-1,perk:course.perk,
+        });
       }
     } else if (worker.pendingAssignment && !worker.pairing && !busy(state,worker)) {
       const fields = worker.pendingAssignment;

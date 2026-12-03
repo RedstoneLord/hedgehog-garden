@@ -1,4 +1,4 @@
-import { EXPEDITION_BALANCE, FARM_BALANCE, GRID_COVERAGE, INDUSTRY_BALANCE, MARKET_BALANCE, MARKET_REACH,
+import { ESTATE_MODERN, PLOT_RETROFITS, ROBOTICS, EXPEDITION_BALANCE, FARM_BALANCE, GRID_COVERAGE, INDUSTRY_BALANCE, MARKET_BALANCE, MARKET_REACH,
   POWER_BALANCE, SPRINKLER_RADIUS, UNIQUE_EFFECTS, WORKER_BALANCE } from './config.js';
 import { useMapMotion } from './map-motion.jsx';
 import { workerPerks } from './perks.js';
@@ -20,7 +20,10 @@ export function effectAreas(state, item) {
         add(wireRange(state),'Связь с узлами сети','wire');
         add(GRID_COVERAGE,'Питание построек','power');
       }
-      if (kind === 'lab' && item.preview) add(GRID_COVERAGE,'Подключение лаборатории','power');
+      if (['lab','fieldLab','dataCenter','robotCharger'].includes(kind) && item.preview) add(GRID_COVERAGE,'Подключение лаборатории','power');
+      if (kind === 'tower') add(PLOT_RETROFITS.tower.radius,'Полив из бака','water');
+      if (kind === 'roadShelter') add(ESTATE_MODERN.roadsideRange,'Скорость пеших доставок','work');
+      if (kind === 'dataCenter') add(ROBOTICS.intakeReach,'Забор воды','water');
       if (kind === 'pump') add(hasResearch(state,'wideSpray') ? POWER_BALANCE.widePumpRadius : POWER_BALANCE.pumpRadius,'Полив насосом','water');
       if (['sign','square','lamp'].includes(kind)) add(POWER_BALANCE.decorRadius,'Привлечение гостей','trade');
       if (kind === 'shelter') add(POWER_BALANCE.shelterRadius,'Скорость работы под навесом','work');
@@ -31,10 +34,12 @@ export function effectAreas(state, item) {
       add(MARKET_REACH,'Конкуренция лавок','trade');
       break;
     case 'house':
+      if (hasResearch(state,'canteen')) add(ESTATE_MODERN.mealReach,'Обед при доме','work');
       if (state.trade.permit) add(MARKET_BALANCE.houseDemandRadius,'Снижение спроса у дома','trade');
       break;
     case 'industry':
       if (item.site.kind === 'house' && state.trade.permit) add(MARKET_BALANCE.houseDemandRadius,'Снижение спроса у дома','trade');
+      if (item.site?.kind === 'house' && hasResearch(state,'canteen')) add(ESTATE_MODERN.mealReach,'Обед при доме','work');
       if (item.site.extras?.loadingBay) add(INDUSTRY_BALANCE.warehouse.bayRadius,'Ускорение грузчиков','work');
       break;
     case 'relic':

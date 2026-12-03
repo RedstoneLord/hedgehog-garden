@@ -1,3 +1,6 @@
+import { CONTRACT_BALANCE } from './config.js';
+import { ContractPanel } from './contract-panel.jsx';
+import { isTerminal } from './contracts.js';
 import { INDUSTRY_BALANCE, POWER_BALANCE } from './config.js';
 import { estateMapAreas, estateMapSites, visibleEstateLinks } from './estate-map.js';
 import landscape from './pixel-landscape.png?inline';
@@ -375,16 +378,15 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           {Object.entries(BUILDINGS).filter(([kind]) => state.industry.unlocked || kind === 'house').map(([kind, data]) => <section key={kind} className="pixel-window industry-panel industry-build-card">
             <div className="industry-art"><IndustryArt site={{kind}}/></div>
             <h3>{data.label}</h3>
-            <p>{{ workshop: 'Готовит продукты из доставленных ингредиентов.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма и хранения грузов.' }[kind]}</p>
+            <p>{{ truckStop:'Принимает грузы. Грузовик следует расписанию.', riverPort:'Принимает груз парома. Ставится на берегу.', workshop: 'Готовит продукты из доставленных ингредиентов.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма и хранения грузов.' }[kind]}</p>
             <button type="button" className="pixel-button" disabled={state.trade.coins < buildingPrice(state, kind)} onClick={() => onBuild(kind)}>Поставить · <Money amount={buildingPrice(state, kind)}/></button>
           </section>)}
         </div>
         {state.industry.unlocked && <section className="pixel-window industry-panel">
           <h3>Дороги</h3><p>Соедини существующую дорогу с корзиной сада или входом в мастерскую. Выбери начало и конец участка. Укреплённая дорога ускоряет доставки.</p>
           <div className="industry-buttons">
-            <button type="button" className="pixel-button" onClick={() => onBuild('road')}>Проложить · <Money amount={ROAD_PRICE}/> / {INDUSTRY_BALANCE.road.priceLength}</button>
+            <button type="button" className="pixel-button" onClick={() => onBuild('road')}>Дорожный инструмент · <Money amount={ROAD_PRICE}/> / {INDUSTRY_BALANCE.road.priceLength}</button>
             {hasDiscovery(state,'survey') && <p>Набор землемера показывает длину и цену отрезка. Укрепление стоит на {Math.round((1 - INDUSTRY_BALANCE.road.surveyMultiplier) * 100)}% дешевле.</p>}
-            <button type="button" className="pixel-button" onClick={() => onBuild('pave')}>Укрепить существующую</button>
           </div>
           {state.industry.roads.map((road, index) => <div className="industry-road-row" key={road.id}>
             <button type="button" className="pixel-button mini" onClick={() => onFocus(road.from)}>Дорога {index + 1}</button>
@@ -401,13 +403,19 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           return <section key={site.id} className="pixel-window industry-panel" data-open={expanded === site.id}>
             <div className="industry-station receipt-anchor">
               <button className="pixel-button" type="button" aria-expanded={expanded === site.id} onClick={() => setExpanded(expanded === site.id ? null : site.id)}><Glyph name={BUILDINGS[site.kind].icon}/> {label} {site.number}</button>
-              <small>{site.kind === 'house' ? `+${extraHouseCapacity(state)} мест` : site.kind === 'warehouse' ? 'Хранилище грузов' : site.automatic === false ? 'На паузе'
+              <small>{site.kind === 'house' ? `+${extraHouseCapacity(state)} мест` : site.kind === 'warehouse' ? 'Хранилище грузов' : isTerminal(site) ? 'Контракты' : site.automatic === false ? 'На паузе'
                 : staff.map(worker => worker.name).join(', ') || (site.level === 3 || site.riverMill ? 'Автоматизация' : 'Нужен ёжик')}</small>
               <button className="pixel-button mini square industry-station-map" type="button" aria-label={`Показать на карте: ${label} ${site.number}`} onClick={() => onFocus(site)}><Glyph name="map"/></button>
               <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === site.id)} className="panel-receipts"/>
             </div>
             {expanded === site.id && <div className="industry-details">
-              {site.kind === 'workshop' && <Workshop site={site} state={state} send={send}/>}
+              {isTerminal(site) && <><ContractPanel state={state} site={site} send={send}/>
+                {hasResearch(state,'freightTerminals') && !site.extraBay && <button className="pixel-button mini" type="button"
+                  disabled={state.trade.coins < CONTRACT_BALANCE.bayCoins || stockCount(state,'bushings') < CONTRACT_BALANCE.bayBushings}
+                  onClick={() => send('upgradeTerminal')}>Вторая площадка · {CONTRACT_BALANCE.bayCoins} монет и {CONTRACT_BALANCE.bayBushings} втулок</button>}</>}
+              {site.kind === 'workshop' && <>{site.setupUntil > state.time && <p>Переналадка · {Math.ceil((site.setupUntil - state.time)/1000)} с</p>}
+                {site.sideBatch && <p>Параллельная партия · {GOODS[site.sideBatch.key].label}</p>}
+                <Workshop site={site} state={state} send={send}/></>}
               {site.kind === 'mine' && <><p>Уголь · {site.coal}/{stationCapacity(site,state)}{site.mineAt ? ' · идёт добыча' : ''}</p>
                 <div className="industry-stock">{Object.entries(mineOutput(site)).filter(([key]) => key !== 'coal')
                   .map(([item,qty]) => <Good key={item} item={item} qty={qty}/>)}</div>
@@ -439,7 +447,7 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
             return <button className="pixel-button" type="button" key={site.id} onClick={() => { setExpanded(site.id); setTab('stations'); }}>
               <span><Glyph name={staff || site.level === 3 || site.riverMill ? 'check' : 'pin'}/> {industryStationName(site)} {site.number}</span>
               <small>{site.electric && site.batch?.method === 'factory' && !site.power ? 'Ждёт электричество'
-                : site.batch || site.trip || site.refineAt || site.mineAt ? 'В работе' : site.automatic === false ? 'На паузе'
+                : site.batch || site.trip || site.refineAt || site.mineAt ? 'В работе' : isTerminal(site) ? 'Контракты' : site.automatic === false ? 'На паузе'
                 : !site.electric && (site.level === 3 || site.kind === 'tractor') && !stockCount(state, 'fuel') ? 'Нужно топливо'
                 : !staff && site.level !== 3 ? 'Нужен ёжик' : site.kind === 'workshop' && !canCraft(state, site, site.recipe) ? 'Нужны ингредиенты'
                 : site.electric && !site.power ? 'Ждёт электричество'

@@ -56,7 +56,7 @@ export function makeOrchard(id, basket) {
     compostLevel: 0, loadingLevel: 0, trailLevel: 0, specialtyLevel: 0, pulse: null };
 }
 
-function packBasket(orchard) {
+export function packBasket(orchard,time) {
   const capacity = basketLimit(orchard);
   if (fruitCount(orchard.fill) < capacity) return false;
   const cargo = emptyCargo();
@@ -69,11 +69,15 @@ function packBasket(orchard) {
     remaining -= count;
   }
   orchard.ready.push(cargo);
+  if (Number.isFinite(time) || orchard.readyTimes) {
+    const times = orchard.readyTimes ??= Array(orchard.ready.length-1).fill(null);
+    times.push(time ?? null);
+  }
   return true;
 }
 
-function seal(orchard) {
-  if (!orchard.ready.length) packBasket(orchard);
+function seal(orchard,time) {
+  if (orchard.ready.length <= (orchard.readyStaged ?? 0)) packBasket(orchard,time);
 }
 
 export function preserveCarriedFruit(orchard, jobs) {
@@ -88,19 +92,28 @@ export function preserveCarriedFruit(orchard, jobs) {
   while (packBasket(orchard)) { /* Carry over full baskets from the old save. */ }
 }
 
-export const spaceForFruit = orchard => orchard.ready.length ? 0 : Math.max(0, basketLimit(orchard) - fruitCount(orchard.fill));
+export const spaceForFruit = orchard => orchard.ready.length >= (orchard.readyLimit ?? 1) ? 0 : Math.max(0, basketLimit(orchard) - fruitCount(orchard.fill));
 
-export function stageFruit(orchard, kind, amount) {
-  seal(orchard);
+export function stageFruit(orchard, kind, amount,time) {
+  seal(orchard,time);
   const accepted = Math.min(amount, spaceForFruit(orchard));
   if (accepted) orchard.fill[kind] = (orchard.fill[kind] ?? 0) + accepted;
-  seal(orchard);
+  seal(orchard,time);
   return accepted;
 }
 
-export function takeReady(orchard) {
+export function takeReady(orchard,time,metrics) {
   const cargo = orchard.ready.shift();
-  seal(orchard);
+  const packed = orchard.readyTimes?.shift();
+  if (orchard.readyStaged) orchard.readyStaged--;
+  if (orchard.yard) orchard.readyLimit = 1 + (orchard.readyStaged ?? 0);
+  if (cargo && Number.isFinite(packed) && Number.isFinite(time)) {
+    const past = orchard.pickup ??= [];
+    past.push({wait:Math.max(0,(metrics?.arrived ?? time) - packed),
+      load:metrics?.arrived ? time - metrics.arrived : 0,at:time});
+    if (past.length > 10) past.shift();
+  }
+  seal(orchard,time);
   return cargo;
 }
 

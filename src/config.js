@@ -131,7 +131,7 @@ export const ORCHARD_BALANCE = {
     firstFarm:4, rootBeds:2, heritageOrchard:3, orchardStewards:2, crop:2, redRootstock:2,
     bridgeOrchard:1, grafting:1, compostPerLevel:1 },
   timeMultiplier: { fenced:.75, mulchRate:1.22, fruitSorting:.9, picking:.75, gardenCrew:.8, pantry:.65,
-    quickPacking:.8, basketHooks:.9, poweredLoading:.8 },
+    quickPacking:.8, basketHooks:.9, poweredLoading:.8, basketTakeoff:.5 },
   baseHarvestMs:2200, harvestDexterity:.11, baseLoadingMs:1800, loadingHandling:.087,
   depotLoadingRate:.35, forestHarness:1.18, basketPaving:1.22,
   amberSeedChance:.012, amberSeedChancePerForaging:.007,
@@ -288,6 +288,19 @@ export const UPGRADES = {
   insulatedPoles: { name: 'Изолированные провода', desc: 'Столбы соединяются на 10% дальше.', cost: 258, icon: 'track', requires: 'fieldNotes', gate: 'metering' },
   maintainerKit: { name: 'Ремонтный набор', desc: 'Ёжик ремонтирует генератор на 10% быстрее.', cost: 350, icon: 'fuel', requires: 'insulatedPoles', gate: 'bearings' },
   marketBeautification: { name: 'Красивый прилавок', desc: 'Украшения привлекают на 10% больше посетителей.', cost: 373, icon: 'flower', requires: 'returningGuests', gate: 'frontage' },
+  basketTakeoff: { name: 'Быстрый съём корзин', desc: 'Сокращает погрузку полной корзины вдвое. Свободный ёжик сначала освобождает корзину, если сборщики ждут.', cost: 185, icon: 'fastBasket', requires: 'basketHooks', gate: 'production' },
+  rowMarkers: { name:'Разметка рядов',desc:'Увеличивает зону наведения при выборе готового места посадки.',cost:225,icon:'soil',requires:'basketTakeoff',gate:'plantingRows' },
+  reinforcedPallets: { name:'Усиленные поддоны',desc:'Сборочный двор хранит на одну корзину больше.',cost:280,icon:'basket',requires:'basketTakeoff',gate:'loadingYard' },
+  loadingAccess: { name:'Грузовой подъезд',desc:'Быстрее везти полную корзину по садовой тропе.',cost:235,icon:'fastBasket',requires:'basketTakeoff',gate:'production' },
+  gravelShoulder: { name:'Укреплённая обочина',desc:'Укрепление дороги обходится дешевле.',cost:340,icon:'map',requires:'loadingAccess',gate:'production' },
+  fleetDispatch: { name:'Быстрый пересчёт маршрута',desc:'Свободные роботы раньше ищут следующую задачу.',cost:430,icon:'speed',requires:'gravelShoulder',gate:'robotics' },
+  sharedLog: { name:'Общий журнал',desc:'Сеть роботов дольше помнит производственные наблюдения.',cost:520,icon:'table',requires:'fleetDispatch',gate:'robotPlanning' },
+  powerPatrol: { name:'Сетевой обход',desc:'Генераторы и обслуженные насосы дольше работают без перерыва.',cost:360,icon:'work',requires:'insulatedPoles',gate:'overloadProtection' },
+  longCouplings: { name:'Долговечные муфты',desc:'Заправленный генератор медленнее изнашивается.',cost:420,icon:'fuel',requires:'powerPatrol',gate:'overloadProtection' },
+  toolRoll: { name:'Сменные инструменты',desc:'Ускоряет переналадку рецептов.',cost:265,icon:'work',requires:'basketTakeoff',gate:'production' },
+  coursePrep: { name:'Подготовка к курсу',desc:'Курс занимает меньше времени.',cost:360,icon:'arrowUp',requires:'toolRoll',gate:'training' },
+  fieldObservations: { name:'Полевые наблюдения',desc:'Ускоряет работу ёжика в лаборатории.',cost:495,icon:'flask',requires:'coursePrep',gate:'fieldLab' },
+  freightReputation: { name:'Репутация поставщика',desc:'Контракты приносят больше монет.',cost:410,icon:'coin',requires:'gravelShoulder',gate:'production' },
 };
 
 export const COMMON_HEDGEHOG_NAMES = ['Клён', 'Шишка', 'Мята', 'Плюш', 'Тиша', 'Иголка', 'Рыжик', 'Орешек', 'Слива', 'Крош', 'Крапинка', 'Зёрнышко', 'Брусника', 'Веточка', 'Мох', 'Осока', 'Туман', 'Печенька', 'Папоротник', 'Жёлудь', 'Морошка', 'Хвостик',
@@ -313,36 +326,54 @@ export const PERK_WEIGHT_TOTAL = PERK_TIERS.reduce((total, tier) => total + tier
 
 export const PERKS_BY_TIER = [
   [
+    ['steadyRhythm','Ровный темп','Тратит на 12% меньше сил на сбор.','apple',{harvestStamina:.88}],
+    ['softHitch','Податливая сцепка','Быстрее подсоединяет корзину на погрузке.','fastBasket',{hitch:.85}],
+    ['cleanTable','Чистый стол','Быстрее готовит мастерскую к смене рецепта.','table',{setup:.8}],
     ['pockets', 'Полные карманы', 'Берёт на один плод больше.', 'basket', { carry: 1 }],
     ['glean', 'Внимательный', '22% шанс найти дополнительный плод.', 'apple', { glean: .22, research: 1.12, wear: .9, training: .9 }],
     ['bloom', 'Любит цветы', 'Бодрость даёт ещё 15 процентных пунктов скорости.', 'flower', { bloom: .15 }],
     ['trail', 'Знает тропинки', 'Ходит на 8% быстрее.', 'speed', { speed: 1.08, drive: 1.06 }],
     ['hearty', 'Крепкое здоровье', '+8 к запасу сил.', 'endurance', { stamina: 8 }],
   ], [
+    ['handoff','Подхват','Может подхватить урожай рядом с корзиной, если несущий ёжик устал.','crate',{handoff:1}],
+    ['packedLoad','Плотная укладка','Берёт на 7 товаров больше в короткий рейс.','crate',{shortCargo:7}],
+    ['goodBreakfast','Хороший завтрак','Горячая еда даёт больше сил на рабочую смену.','bread',{meal:.18}],
     ['satchel', 'Плотная сумка', 'Два дополнительных плода за поход.', 'basket', { carry: 2 }],
     ['sharp', 'Чуткий нос', 'Замечает цветы на 40 шагов дальше.', 'foraging', { detect: 40, extraBerries: 2 }],
     ['steady', 'Проворные лапки', 'На 15% меньше времени на сбор.', 'apple', { harvest: .85, craft: .92, service: .93 }],
     ['early', 'Ранний подъём', 'На 15% меньше времени на сон.', 'bed', { rest: .85 }],
     ['runner', 'Быстрый ход', 'Ходит на 17% быстрее.', 'speed', { speed: 1.17 }],
   ], [
+    ['cleanMix','Чистый замес','Забирает назад банку после каждой третьей партии с банками.','jam',{jarRecycle:3}],
+    ['lightHitch','Лёгкая сцепка','Если склад близко и готовы две корзины, отвозит обе сразу.','fastBasket',{doubleBasket:1}],
+    ['preciseDock','Точный причал','Движется быстрее с грузом для скоро отправляющейся машины.','track',{dockUrgency:1.55}],
     ['oak', 'Дубовая выносливость', '+24 к запасу сил.', 'endurance', { stamina: 24 }],
     ['picker', 'Знаток спелости', 'На 30% меньше времени на сбор.', 'apple', { harvest: .7 }],
     ['hauler', 'Грузчик', '+3 плода за поход. Ходит на 10% медленнее.', 'basket', { carry: 3, speed: .9 }],
     ['nimble', 'Подвижный', 'Ходит на 28% быстрее, но запас сил меньше на 12.', 'speed', { speed: 1.28, stamina: -12 }],
     ['dawn', 'Первые лучи', 'На 28% меньше времени на сон.', 'bed', { rest: .72 }],
   ], [
+    ['reliefShift','Сменщик','Выпускает партию в ближайшей свободной мастерской, пока коллега отдыхает.','table',{relief:1}],
+    ['quietMechanic','Тихий механик','Останавливает накопление износа у обслуженного генератора и ремонтирует его в паузах.','fuel',{preventive:1}],
+    ['distantPartner','Напарник на дистанции','При совместном сборе ускоряет подход и переноску, помогает подхватить чужой урожай.','seed',{coopPace:1.36,handoff:1}],
     ['pollen', 'Следопыт', 'Замечает цветы на 100 шагов дальше. Бодрость даёт ещё 20 пунктов скорости.', 'flower', { detect: 100, bloom: .2, extraBerries: 3 }],
     ['sweep', 'Чистый сбор', '50% шанс найти дополнительный плод.', 'apple', { glean: .5, craft: .9 }],
     ['iron', 'Железный ёж', '+36 к запасу сил, ходит на 12% медленнее.', 'endurance', { stamina: 36, speed: .88, mine: .9 }],
     ['sprint', 'Спринтер', '+50% скорости, запас сил меньше на 24.', 'speed', { speed: 1.5, stamina: -24 }],
     ['laden', 'Плечистый', '+4 плода за поход, сон на 20% дольше.', 'basket', { carry: 4, rest: 1.2 }],
   ], [
+    ['crewChief','Бригадир сбора','Ёжики рядом собирают больше урожая за подход.','hedge',{crew:3}],
+    ['shiftOwner','Хозяин смены','При нехватке сырья производит запасной товар из доступных ингредиентов.','table',{fallbackBatch:1}],
+    ['transplantMaster','Мастер пересадки','После пересадки ближайшие растения созревают раньше.','graft',{replant:.56}],
     ['moon', 'Лунный сон', 'Спит вдвое меньше. Запас сил меньше на 14.', 'bed', { rest: .5, stamina: -14 }],
     ['wind', 'Попутный ветер', '+70% скорости. Берёт на один плод меньше.', 'speed', { speed: 1.7, carry: -1 }],
     ['granary', 'Живая кладовая', '+6 плодов за поход. На сбор уходит на 30% больше времени.', 'basket', { carry: 6, harvest: 1.3 }],
     ['bees', 'Друг пчёл', 'Цветы видны на 160 шагов дальше. Бодрость даёт ещё 40 пунктов скорости.', 'flower', { detect: 160, bloom: .4, extraWater: 1 }],
     ['twilight', 'Сумеречный сбор', 'Собирает вдвое быстрее, но спит на 30% дольше.', 'apple', { harvest: .5, rest: 1.3 }],
   ], [
+    ['gardenHeart','Сердце сада','Постоянно поливает, собирает и освобождает полные корзины своего сада.','water',{wholePlot:1}],
+    ['soloWorks','Цех в одиночку','Параллельно готовит промежуточный продукт и использует его в основном рецепте.','work',{parallelBatch:1}],
+    ['soloSchool','Школа одного ёжика','Опытный наставник позволяет учиться сразу нескольким ёжикам.','arrowUp',{school:2}],
     ['lightning', 'Молния', 'Двигается втрое быстрее. Запас сил вдвое меньше.', 'speed', { speed: 3, endurance: .5 }],
     ['mountain', 'Гора', '+70 к запасу сил, +5 плодов за поход. Скорость вдвое ниже.', 'strength', { stamina: 70, carry: 5, speed: .5, coal: 1 }],
     ['star', 'Путеводная звезда', 'Замечает цветы на 260 шагов дальше. Сон на 60% дольше.', 'flower', { detect: 260, rest: 1.6 }],
@@ -352,6 +383,9 @@ export const PERKS_BY_TIER = [
 ];
 
 export const UNIQUE_JOB_PERKS = {
+  basketSwap: ['instantBasket','Быстрая смена корзин','Снимает полную корзину почти мгновенно и сразу освобождает место для новой.','fastBasket',{hitch:.12},.00012],
+  terminal: ['ferryKeeper','Хранитель переправы','При доставке к терминалу сохраняет ближайшее отправление для опаздывающего груза.','track',{holdFerry:1},.00018],
+  backupFuel: ['reserveShift','Резервная смена','Переводит свой генератор на совместимое топливо, когда основное кончилось.','fuel',{switchFuel:1},.00014],
   harvest: ['orchardEye','Зоркий садовник','Собирает урожай сразу с трёх соседних растений, если в корзине хватает места.','apple',{},.000013],
   water: ['rainmaker','Дождевик','Сам поливает ближайшие сухие посадки.','water',{},.00010],
   forage: ['berryWhisperer','Ягодный след','Собирает вдвое больше диких ягод. Через две секунды созревает другой куст.','berry',{},.00013],
@@ -614,6 +648,8 @@ export const CELLAR_GOODS = ['potatoes','beets','carrots'];
 
 const workshopPrices = { first:1500, target:20_000, targetPurchase:10 };
 export const BUILDINGS = {
+  truckStop:{label:'Грузовая станция',icon:'crate',price:4200,growth:1.55},
+  riverPort:{label:'Речной причал',icon:'water',price:6700,growth:1.55},
   workshop: { label: 'Мастерская', icon: 'table', price: workshopPrices.first,
     growth: (workshopPrices.target / workshopPrices.first) ** (1 / (workshopPrices.targetPurchase - 1)) },
   mine: { label: 'Угольная шахта', icon: 'coal', price: 2900, growth: 1.65 },
@@ -731,6 +767,8 @@ export const GOODS = {
   ...Object.fromEntries(cropDishes.map(({id,label,icon,research}) =>
     [id,{label,icon,value:dishBalance[research ?? 'starter'].value}])),
 };
+
+export const PRODUCED_GOODS = Object.keys(GOODS).filter(key => GOODS[key].value);
 
 export const RECIPES = {
   biofuel: { needs:{ apples:16, berries:12 }, amount:6, ms:7200, level:1, commission:true },
@@ -862,6 +900,29 @@ export const PROJECTS = {
   routineTrips: ['Походное расписание','workforce',4,['training','fieldKitchen'],20,1350,{wheatRusks:12,potatoFlatbread:9},'Позволяет повторять обследованные экспедиции по расписанию.'],
   offlineShop: ['Запасная смена','industry',3,['factoryEfficiency'],22,1450,{bakedPotatoes:20,coal:90},'Мастерские могут завершать до четырёх партий за первые пять минут вне игры.'],
   offlineShop2: ['Дежурная смена','industry',4,['offlineShop','rootPreserves'],32,2400,{rootMedley:20,pickledMushrooms:16,fuel:68},'Вне игры мастерские работают до двенадцати партий за первые пятнадцать минут.'],
+  seedNursery: ['Сортовой питомник','agricultural',3,['fieldTrials'],28,1800,{wheat:310,puree:120,flour:160},'Размножает уже выращенные сорта за монеты и припасы.'],
+  strongRootstock: ['Сильные подвои','agricultural',5,['orchardCare','seedNursery'],44,4000,{apples:1500,compote:280,copperWire:30},'Модернизирует существующие яблони. Ускоряет новое созревание.'],
+  greenhouseModern: ['Ферма под стеклом','agricultural',5,['farmGlass','fieldTrials'],40,3600,{wheat:700,berries:1100,tubes:30},'Урожай под стеклом вырастает быстрее и становится больше.'],
+  plantingRows: ['Посадка рядами','agricultural',5,['strongRootstock','fieldTrials'],41,3900,{flour:350,apples:1600,bushings:40},'Размечает постоянные густые ряды. Все выращенные растения сохраняются.'],
+  loadingYard: ['Сборочный двор','industry',5,['poweredLoading','freight'],38,3600,{copperWire:35,bushings:36,coal:550},'Место для полных корзин вне рабочей корзины.'],
+  waterTower: ['Водонапорная башня','shared',4,['wideSpray','electricity'],33,2600,{clay:90,bushings:32,tubes:22},'Запас воды для посевов на случай перебоев.'],
+  overloadProtection: ['Защита от перегрузки','electrical',5,['controls'],43,3800,{copperWire:60,bushings:42,terminals:32},'Снижает износ генераторов и отключает необязательную нагрузку при дефиците мощности.'],
+  quickFixture: ['Быстросменная оснастка','industry',3,['freight'],26,2200,{copperWire:26,bushings:23,flour:280},'Сокращает задержку при выборе нового рецепта в мастерской.'],
+  mentoring: ['Наставничество','workforce',3,['training'],28,1800,{bread:220,appleLeather:120,bushings:16},'Опытные ёжики ускоряют курсы других учеников.'],
+  trainingSchedule: ['Учебное расписание','workforce',5,['advancedCourses','mentoring'],42,4300,{provisions:185,bread:400,bushings:35},'Планирует повторные курсы. Открывает случайные предложения новых перков по выбранному навыку.'],
+  masterSchool: ['Школа мастеров','workforce',5,['trainingSchedule'],48,4900,{provisions:220,pearButter:180,tubes:45},'Позволяет принимать второго ученика на ту же площадку.'],
+  fieldLab: ['Полевая лаборатория','workforce',5,['labExpansion','seedNursery'],45,4500,{tubes:48,copperWire:50,mushrooms:90},'Открывает небольшую лабораторию у ферм и полевых находок.'],
+  canteen: ['Столовая при доме','comfort',4,['comfort','recovery'],34,3000,{bread:285,pie:95,bushings:24},'Даёт полезную еду из запасов дома перед сном и выходом на работу.'],
+  roadsideShelter: ['Дорожный приют','comfort',4,['lounge','freight'],36,3400,{bread:280,coal:320,copperWire:26},'Курьеры быстрее работают у приютов и складских въездов.'],
+  exhibition: ['Садовая выставка','leisure',4,['recreation','landscape'],39,3450,{apples:1500,berries:900,compote:280},'Четыре сорта рядом с лавкой повышают её привлекательность.'],
+  estateFair: ['Большая ярмарка','leisure',5,['exhibition','games','orchardDrinks'],46,4250,{pie:250,pearBerryDrink:110,berryCompote:190},'Открывает ярмарочный заказ с дополнительной оплатой.'],
+  outageForecast: ['Предупреждение простоев','shared',6,['robotNetwork','overloadProtection'],59,6400,{tubes:60,terminals:66,fuel:550},'Продлевает горизонт прогноза и повышает приоритет критической нехватки материалов.'],
+  transferNetwork: ['Умная пересадка грузов','shared',6,['robotNetwork','freightTerminals'],58,6900,{terminals:64,copperWire:60,bushings:64},'Роботы заранее учитывают ближайшие отправления. Грузовые станции получают приоритет перед рейсом.'],
+  freightTerminals: ['Грузовые терминалы','industry',5,['freight','rootPreserves'],36,3600,
+    {bread:420,bushings:25,terminals:20},'Открывает большие контракты и дополнительные площадки отгрузки.'],
+  robotics: ['Роботы-помощники','industry',5,['freight','metering','rootPreserves'],34,14_000,{copperWire:20,bushings:16,terminals:20},'Открывает дата-центр и мятных роботов. Они сами берутся за рейсы и запоминают маршруты.'],
+  robotPlanning: ['Прогноз производства','industry',5,['robotics','factoryEfficiency'],42,23_000,{copperWire:32,terminals:25,tubes:18},'Красные роботы предсказывают нехватку материалов и помогают свободным мастерским.'],
+  robotNetwork: ['Интеллект хозяйства','shared',6,['robotPlanning','controls'],55,39_000,{copperWire:48,terminals:35,tubes:32,bushings:24},'Синие роботы учитывают связи между станциями и берут на себя больше видов работы.'],
 };
 
 export const RESEARCH_BUILDINGS = {
@@ -872,6 +933,11 @@ export const RESEARCH_BUILDINGS = {
   wheel: ['Водяное колесо','water',1350,'waterwheel'],
   turbine: ['Ветряная турбина','flower',1700,'wind'],
   pump: ['Насос','water',420,'irrigation'],
+  fieldLab: ['Полевая лаборатория','flask',15_000,'fieldLab'],
+  roadShelter: ['Дорожный приют','shelter',8500,'roadsideShelter'],
+  tower: ['Водонапорная башня','water',8200,'waterTower'],
+  dataCenter: ['Дата-центр','table',18_000,'robotics'],
+  robotCharger: ['Зарядная стойка','fuel',3800,'robotPlanning'],
   trainer: ['Учебная площадка','strength',850,'training'],
   mating: ['Семейный отель','house',1100,'mating'],
   wardrobe: ['Гардероб','edit',600,'wardrobe'],
@@ -898,7 +964,7 @@ export const GRID_COVERAGE = 290;
 
 export const POWER_OUTPUT = { generator: 12, wheel: 7, turbine: 9 };
 
-export const POWER_CONSUMPTION = { lab: 5, pump: 4, lamp: 1 };
+export const POWER_CONSUMPTION = { lab: 5, fieldLab:4, pump: 4, lamp: 1, dataCenter: 8, robotCharger: 4 };
 
 export const BATTERY_CAPACITIES = { generator: 14, battery: 130 };
 
@@ -917,10 +983,10 @@ export const POWER_BALANCE = {
 };
 export const RESEARCH_PROGRESS = {
   // Index by project tier. The first projects can be completed with manual work before there is a grid.
-  pointScale:[0,2,1.75,2,2.2,2.5],
-  coinScale:[0,2,2.25,2.5,2.75,3],
-  materialScale:[0,2,2,2.25,2.5,3],
-  minimumWorkMs:[0,45_000,120_000,240_000,420_000,600_000],
+  pointScale:[0,2,1.75,2,2.2,2.5,3],
+  coinScale:[0,4.5,5.75,7.5,9,10,3],
+  materialScale:[0,2,2,2.25,2.5,3,3.25],
+  minimumWorkMs:[0,45_000,120_000,240_000,420_000,600_000,780_000],
   legacyShare:.35,
 };
 export const RESEARCH_REWARDS = {
@@ -935,6 +1001,17 @@ export const WORKER_DEVELOPMENT = {
   rareUniqueInheritance:.0012, uniqueInheritance:.006, sharedPerkInheritance:.6, singlePerkInheritance:.28,
   newPerkChance:.085, colorMutationChance:.18, coatVariantMutationChance:.04, hatMutationChance:.12,
   wardrobePrice:40, wardrobePreviews:3, wardrobeVariantChance:.38, stride:100, arrivalRange:8,
+};
+
+export const ROBOTICS = {
+  buildCoins:6800, buildGrowth:1.28, materials:{copperWire:12,bushings:8,terminals:4},
+  capacity:[0,34,52,80], baskets:[0,1,2,3], pickupMs:[0,750,500,330], speed:[0,135,170,200],
+  battery:100, newCharge:82, waterTank:5, harvestCargo:12, dockCoins:8900, dockParts:20, travelDrain:1.1, workDrain:.8, safeCharge:12, fullEnough:93, chargeRate:9,
+  minPower:.25, intakeReach:165, pumpReach:240, perCenter:4, learningPerCenter:.5, learningAlpha:.25,
+  planningMs:1250, idleRetryMs:3600, reservationMs:35_000, mineWorkMs:12_000, repairMs:8000, serviceMs:2200, labShiftMs:20_000, labRate:.85,
+  followupWindowMs:25_000, forecastHorizonMs:120_000,
+  memoryLimit:120, historyLimit:240, recentMs:360_000, routeCandidates:12,
+  demandTrendMs:10_000, backlogWeight:2, failureDelayMs:25_000,
 };
 
 export const RETIRE_WINDOW = 15 * 60 * 1000;
@@ -1031,3 +1108,38 @@ export const RARE_SIGHTINGS = [
   { id:'cottage', title:'Лишний дом', x:5450, y:950, duration:90_000, weight:1 },
   { id:'reverseRain', title:'Обратный дождь', x:4200, y:2050, duration:75_000, weight:2 },
 ];
+
+export const CONTRACT_BALANCE = {
+  manualCargo:80, roadReach:90, bankReach:145, departureMs:{truckStop:180_000,riverPort:280_000},
+  bayCoins:9700, bayBushings:35, baySpeed:1.65, approachMs:6500, heldDepartureMs:60_000, majorCargoBonus:15, historyLimit:16, reputationFactor:1.16,
+};
+export const CONTRACT_OFFERS = {
+  pantry:{label:'Запасы для посёлка',via:['truckStop','riverPort'],minutes:75,coins:5100,
+    needs:{apples:750,berries:300,slices:180,bread:85}},
+  bakery:{label:'Поставка в пекарню',via:['truckStop'],minutes:100,coins:6900,
+    needs:{wheat:440,flour:230,bread:140,pie:70}},
+  ferry:{label:'Ящики для речной ярмарки',via:['riverPort'],minutes:105,coins:8500,
+    needs:{berries:550,compote:120,jam:120,berryCompote:100}},
+  gardenFleet:{label:'Большой заказ областного склада',via:['truckStop','riverPort'],gate:'freightTerminals',minutes:200,coins:22500,major:true,
+    needs:{apples:1800,berries:1200,bread:400,pie:225,mixedJam:175},award:'Усиленная погрузка. Тракторы и роботы берут больше груза.'},
+  riverWorks:{label:'Снабжение речной верфи',via:['riverPort'],gate:'freightTerminals',minutes:220,coins:28000,major:true,
+    needs:{fuel:350,clay:260,flour:450,berryCompote:260},award:'Речной договор. Все причалы отправляют паромы чаще.'},
+};
+
+export const PLOT_RETROFITS = {
+  rowMargin:32, rowStep:54, rowSnap:24, basketGap:54, sprinklerGap:37,
+  rootstock:{coins:8300,goods:{flour:220,bushings:12},regrow:.72},
+  rows:{coins:9400,changeCoins:2100,goods:{bushings:20},},
+  yard:{coins:7800,goods:{copperWire:20,bushings:16},upgradeCoins:5900,upgradeParts:22,transferMs:1900},
+  nurseryCoins:430,nurseryProvisions:3, glassBoost:1.32,
+  tower:{radius:375,pumpReach:420,cap:35,largeCap:80,cycle:3,fillPerCycle:6,plantGraceMs:45_000,upgradeCoins:9500},
+};
+
+export const ESTATE_MODERN = {
+  workshopSetupMs:3300, quickSetupFactor:.43, toolRollFactor:.75, roadPavingDiscount:.8, roadSnap:42, roadClick:12, previewStride:115,
+  trayStride:1.16, fatigueStudyFactor:.87, fieldStudyRate:1.18, workshopBatteryRate:.9,
+  spareRepairWear:.81, poolWear:.68, patrolWear:.9, fieldLabRate:1.32, labContinuationRadius:250,
+  stoveCoins:5800, shortBasketReach:575, mealReach:260, mealDurationMs:95_000, heartRange:130, restFood:['bakedPotatoes','bread'], restFactor:.65, warmMealBoost:.21,
+  restMentorLevel:11, mentorFactor:.8, trainingPerkChance:.11, trainingPerkStep:4, scheduleMax:5, schoolBonus:2,
+  reliefRadius:135, handoffDistance:46, preventiveCoal:1, preventiveWear:60, preventiveThreshold:.56, roadsideRange:165, roadsideBoost:.22, fairPay:1.22, exhibitionRadius:380, exhibitionCrops:4, exhibitionBonus:.12, fairOrderMs:270_000,
+};

@@ -1,7 +1,7 @@
 export const WORK_METRICS = {
   picked:'Собрано плодов', delivered:'Доставлено товаров', served:'Обслужено заказов',
   crafted:'Изготовлено товаров', mined:'Добыто угля', research:'Заработано ОИ', expedition:'Экспедиций', stamina:'Потрачено сил',
-  watered:'Полито растений', flowers:'Найдено цветов', repairs:'Починено генераторов',
+  meals:'Подано обедов',watered:'Полито растений', flowers:'Найдено цветов', repairs:'Починено генераторов',
 };
 const bucketTime = 15_000;
 const hour = 3_600_000;

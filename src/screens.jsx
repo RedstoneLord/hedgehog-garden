@@ -8,8 +8,6 @@ import { PanoramaControls, usePanorama } from './panorama.jsx';
 
 const number = new Intl.NumberFormat('ru-RU');
 const graphWidth = 1660;
-const graphHeight = 1280;
-const graphBounds = { width: graphWidth, height: graphHeight };
 const graph = { root: {x:830,y:90,branch:'center'} };
 const roots = { plot1:'garden', pace:'work', group1:'group', flower:'flower' };
 const columns = { garden:[40,535], work:[590,1110], group:[1140,1400], flower:[1430,1630] };
@@ -25,6 +23,8 @@ for (const [key, upgrade] of Object.entries(UPGRADES)) {
   const row = [...band,key];
   row.forEach((id,index) => { graph[id].x = min + (max-min) * (index+1)/(row.length+1); });
 }
+const graphHeight = Math.max(1280,...Object.values(graph).map(node => node.y + 95));
+const graphBounds = { width: graphWidth, height: graphHeight };
 const branches = { garden: 'Сад', work: 'Работа', group: 'Кучка', flower: 'Цветы' };
 
 function initialTreeCamera(size) {

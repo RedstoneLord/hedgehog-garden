@@ -36,6 +36,17 @@ export function WheatArt({ ripe, dry, point }) {
 }
 
 export function IndustryArt({ site, driver, operator }) {
+  if (site.kind === 'truckStop') return <svg viewBox="0 0 52 38" shapeRendering="crispEdges" aria-hidden="true">
+    <path fill="#342e38" d="M4 33V17h4V9h34v8h6v17H4z"/><path fill="#987056" d="M7 18h38v13H7z"/>
+    <path fill="#c49b78" d="M10 10h29v4H10zm-4 5h40v4H6z"/><path fill="#513b36" d="M12 22h12v10H12zm16 0h12v10H28z"/>
+    <path fill="#dbb571" d="M13 24h9v3h-9zm17 0h8v3h-8z"/><path fill="#c4a590" d="M4 32h45v4H4z"/>
+  </svg>;
+  if (site.kind === 'riverPort') return <svg viewBox="0 0 52 38" shapeRendering="crispEdges" aria-hidden="true">
+    <path fill="#404c55" d="M3 28h7v-8h14v-7h4v-7h8v6h6v19h8v5H3z"/>
+    <path fill="#9c7b5c" d="M6 29h41v4H6zm6-8h12v7H12zm16-8h12v17H28z"/>
+    <path fill="#c3a781" d="M8 28h40v2H8zm22-16h10v3H30z"/><path fill="#668ba0" d="M29 15h8v7h-8z"/>
+    <path fill="#71aab5" d="M4 34h17v2H4zm24 0h20v2H28z"/>
+  </svg>;
   if (site.kind === 'house') return <HouseArt/>;
   if (site.kind === 'warehouse') return <StorageArt/>;
   if (site.riverMill) return <svg viewBox="0 0 68 53" shapeRendering="crispEdges" aria-hidden="true">
@@ -96,4 +107,13 @@ export function IndustryArt({ site, driver, operator }) {
   </svg>
     {site.batch && operator && <HedgeSprite hedge={operator} className="making-hedge"/>}
   </div>;
+}
+
+export function TerminalVehicle({ferry}) {
+  return <svg viewBox="0 0 56 26" shapeRendering="crispEdges" aria-hidden="true">
+    {ferry ? <><path fill="#34435a" d="M3 16h52v5h-5v4H8v-3H3z"/><path fill="#9ab2bc" d="M8 15h30V9h5V3h7v12h4v6H8z"/>
+      <path fill="#709e9e" d="M18 10h14v7H18zm25-4h5v7h-5z"/><path fill="#ecd49c" d="M10 16h42v2H10z"/></>
+      : <><path fill="#303038" d="M2 5h32v4h12v4h6v8H2zM9 19h8v6H9zm31 0h8v6h-8z"/>
+      <path fill="#b87848" d="M3 6h30v13H3z"/><path fill="#933f4b" d="M34 10h10v4h6v5H34z"/><path fill="#9eb1c1" d="M38 11h6v4h-6z"/></>}
+  </svg>;
 }

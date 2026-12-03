@@ -1,3 +1,5 @@
+import { contractSlot, isTerminal, receiveContractCargo, remainingContract } from './contracts.js';
+import { CONTRACT_BALANCE, CONTRACT_OFFERS, ESTATE_MODERN, PRODUCED_GOODS, TRADE_ROADS } from './config.js';
 import { PATH_BALANCE, INDUSTRY_BALANCE as rules, FARM_BALANCE, RECRUITMENT, COAL_SITES, PRODUCTION_PRICE,
   JAR_PRICE, ROAD_PRICE, WAREHOUSE_UPGRADES, CELLAR_GOODS, BUILDINGS, GOODS, RECIPES, STATION_UPGRADES, MINERAL_SUPPLY,
   TRACTOR_SECONDS_PER_FUEL as secondsPerFuel } from './config.js';
@@ -6,13 +8,14 @@ import { canImproveFactoryBatch, freightPerkBonus, movementPerks, perkEffect, un
 import { depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_TARGET, scientistDemand, scientistStall } from './commission.js';
 import { fuelCapacity, hasResearch, researchSite, researchSites } from './research.js';
 import { EXPEDITION_CROPS, HOUSE, skilledWorkRate, takeReady } from './orchard.js';
-import { canWalkStraight, closestRoadSegment, distance, findRoute, findFreightRoute, followRoute, roadGap, routeTo } from './routes.js';
+import { canWalkStraight, closestRoadSegment, distance, findRoute, findFreightRoute, followRoute, projectRoad, roadGap, routeTo } from './routes.js';
 import { riverDistance, roadDistance, terrainKind, WORLD } from './terrain.js';
 import { recordReceipt } from './resource-receipts.js';
 import { hasDiscovery } from './expeditions.js';
 import { recordWork } from './worker-records.js';
+import { observeWorkshopBatch } from './robot-memory.js';
 
-export const PRODUCED_GOODS = Object.keys(GOODS).filter(key => GOODS[key].value);
+export { PRODUCED_GOODS };
 export function recipeUnlocked(state, key) {
   if (!Object.hasOwn(RECIPES,key)) return false;
   const { commission, research } = RECIPES[key];
@@ -21,10 +24,10 @@ export function recipeUnlocked(state, key) {
 }
 export const INDUSTRY_ROLES = ['maker', 'miner', 'driver', 'porter', 'courier', 'researcher', 'operator'];
 export const FREIGHT_WORKPLACE = 'freight-network';
-const buildingGroups = { workshop: 'workshops', mine: 'mines', house: 'houses', warehouse: 'warehouses', tractor: 'tractors' };
+const buildingGroups = { workshop: 'workshops', mine: 'mines', house: 'houses', warehouse: 'warehouses', tractor: 'tractors', truckStop:'truckStops', riverPort:'riverPorts' };
 
 export function newIndustry() {
-  return { unlocked: false, wheatSeeds: 0, stock: {}, houses: [], warehouses: [], workshops: [], mines: [], tractors: [], roads: [],
+  return { unlocked: false, wheatSeeds: 0, stock: {}, houses: [], warehouses: [], workshops: [], mines: [], tractors: [], roads: [], truckStops:[], riverPorts:[],
     knownProducts: [], knownGoods: [], producedGoods: [], deliveries: 0, logisticsVersion: 1, priority: {}, paused: {}, reserves:{} };
 }
 export const extraHouseCapacity = state => rules.housing.additional + (hasResearch(state,'expandedBeds') ? rules.housing.expandedBeds : 0) + (hasResearch(state,'rowHousing') ? rules.housing.rowHousing : 0);
@@ -122,10 +125,10 @@ export function migrateLogistics(state) {
 }
 
 export function industryStations(state) {
-  return [...state.industry.workshops, ...state.industry.mines, ...state.industry.tractors, ...localStorageSites(state)];
+  return [...state.industry.workshops, ...state.industry.mines, ...state.industry.tractors, ...(state.industry.truckStops ?? []), ...(state.industry.riverPorts ?? []), ...localStorageSites(state)];
 }
 export function industryWorkplaces(state) {
-  const sites = industryStations(state).filter(site => !isStockSite(site)).map((site) => ({
+  const sites = industryStations(state).filter(site => !isStockSite(site) && !isTerminal(site)).map((site) => ({
     ...site, industryId: site.id, icon: BUILDINGS[site.kind].icon,
     label: `${industryStationName(site)} ${site.number}`,
     roles: site.riverMill ? ['porter'] : site.kind === 'workshop' ? ['maker', 'porter']
@@ -150,7 +153,21 @@ export function warehouseUpgradeAvailable(state, site, key) {
 export const loadingBayBonus = (state, worker) => state.industry.warehouses.some(warehouse =>
   warehouse.extras?.loadingBay && distance(worker,warehouse) < rules.warehouse.bayRadius) ? rules.warehouse.baySpeed : 1;
 export const roadUpgradePrice = (state, road) => Math.ceil(rules.road.upgradeMultiplier * ROAD_PRICE * distance(road.from,road.to) / rules.road.priceLength
-  * (hasDiscovery(state,'survey') ? rules.road.surveyMultiplier : 1));
+  * (hasDiscovery(state,'survey') ? rules.road.surveyMultiplier : 1) * (state.upgrades.includes('gravelShoulder') ? ESTATE_MODERN.roadPavingDiscount : 1));
+const publicRoadSegments = TRADE_ROADS.flatMap(path => path.slice(1).map(([x,y],index) =>
+  ({from:{x:path[index][0],y:path[index][1]},to:{x,y}})));
+
+export function snapRoadPoint(state, point) {
+  const anchors = [...industryStations(state),...state.orchards.map(orchard => orchard.basket),
+    ...[...state.industry.roads,...publicRoadSegments].map(road => projectRoad(point,road))];
+  return anchors.filter(anchor => distance(point,anchor) <= ESTATE_MODERN.roadSnap).sort((a,b) => distance(a,point)-distance(b,point))[0] ?? point;
+}
+
+export function roadUnderPointer(state,point) {
+  return state.industry.roads.filter(road => road.level === 1 && roadGap(road,point) <= ESTATE_MODERN.roadClick)
+    .sort((a,b) => roadGap(a,point)-roadGap(b,point))[0];
+}
+
 export function roadPlan(state, from, to) {
   const length = distance(from,to);
   const cost = Math.ceil(ROAD_PRICE * length / rules.road.priceLength);
@@ -159,13 +176,16 @@ export function roadPlan(state, from, to) {
     : !canWalkStraight(from,to) ? 'Здесь дорогу прерывает вода'
     : state.industry.roads.some(road => roadGap(road,from) < rules.road.overlapDistance && roadGap(road,to) < rules.road.overlapDistance) ? 'Здесь уже есть дорога'
     : state.trade.coins < cost ? 'Не хватает монет' : null;
-  return { length, cost, problem };
+  return { length, cost, problem, secondsSaved:(length/ESTATE_MODERN.previewStride)*(1-1/PATH_BALANCE.roadSpeed),
+    connects: industryStations(state).filter(site => roadGap({from,to},site) <= rules.road.tractorAccess).length };
 }
 export function buildingSite(state, kind, point, plots) {
   if (!onMap(point) || !Object.hasOwn(BUILDINGS, kind)) return null;
   const site = kind === 'mine' ? coalSite(point) : point;
   if (!site || terrainKind(site) === 'river' || (kind !== 'tractor' && terrainKind(site) !== 'ground')
     || (kind === 'tractor' && roadDistance(site) > rules.road.tractorAccess && !state.industry.roads.some(road => roadGap(road, site) < rules.road.tractorAccess))
+    || kind === 'truckStop' && !nearRoad(state,site,CONTRACT_BALANCE.roadReach)
+    || kind === 'riverPort' && riverDistance(site) > CONTRACT_BALANCE.bankReach
     || distance(site, HOUSE) < rules.placement.houseGap
     || plots.some(plot => site.x > plot.x - rules.placement.plotMargin && site.x < plot.x + plot.width + rules.placement.plotMargin
       && site.y > plot.y - rules.placement.plotMargin && site.y < plot.y + plot.height + rules.placement.plotMargin)
@@ -181,10 +201,10 @@ function notify(state, text, symbol) {
 export const baseBatchAmount = (state, shop, key) => RECIPES[key].amount + tuning(shop, 'yield') * rules.station.baseYieldUpgrade
   + (state.upgrades.includes('largerBatches') ? rules.station.largerBatchBonus : 0)
   + (key === 'fuel' && state.upgrades.includes('efficientFuel') ? rules.station.efficientFuelBonus : 0);
-const outputRoom = (state, shop) => stationCapacity(shop,state) - Object.values(shop.output).reduce((sum, qty) => sum + qty, 0);
+const outputRoom = (state, shop) => stationCapacity(shop,state) - Object.values(shop.output).reduce((sum, qty) => sum + qty, 0) - (shop.sideBatch?.amount ?? 0);
 
 export function canCraft(state, shop, key, manual = false) {
-  if (!shop || shop.kind !== 'workshop' || shop.batch || (shop.riverMill && key !== 'flour') || !recipeUnlocked(state,key)) return false;
+  if (!shop || shop.kind !== 'workshop' || shop.batch || (shop.riverMill && key !== 'flour') || !manual && (shop.setupUntil ?? 0) > state.time || !recipeUnlocked(state,key)) return false;
   const recipe = RECIPES[key];
   return shop.level >= recipe.level && baseBatchAmount(state,shop,key) <= outputRoom(state,shop)
     && Object.entries(recipe.needs).every(([item, qty]) => {
@@ -216,6 +236,7 @@ function startBatch(state, shop, key, method, worker) {
     (1 + rules.station.baseSpeedUpgrade * tuning(shop, 'speed')) * (method === 'factory' && hasResearch(state,'factoryEfficiency') ? rules.crafting.efficientFactorySpeed : 1) * (state.upgrades.includes('batchCraft') ? rules.crafting.batchCraftSpeed : 1) *
     (state.upgrades.includes('packingLine') ? rules.crafting.packingLineSpeed : 1) * (state.upgrades.includes('furnaceCrew') ? rules.crafting.furnaceCrewSpeed : 1) * (key === 'fuel' && state.upgrades.includes('coalKiln') ? rules.crafting.coalKilnSpeed : 1);
   const amount = Math.min(outputRoom(state,shop), Math.floor(baseBatchAmount(state,shop,key) * (stakhanov ? rules.crafting.stakhanovYield : 1)) + perkEffect(worker,'batch'));
+  if (key === shop.recipe) observeWorkshopBatch(state,shop,key,needsFuel ? { ...recipe.needs, fuel:1 } : recipe.needs);
   if (manual) state.industry.firstManualBatch = true;
   shop.batch = { key, method, amount, until: state.time + recipe.ms * (stakhanov ? rules.crafting.stakhanovTime : 1) * perkEffect(worker,'craft',1) / (speed * skilledWorkRate(worker,'dexterity',rules.crafting.dexterityRate)) };
   if (worker) shop.batch.workerId = worker.id;
@@ -242,7 +263,7 @@ function collectMineMinerals(state, mine) {
 }
 
 const baseCoal = mine => rules.mine.baseYield + rules.mine.yieldUpgrade * tuning(mine,'yield');
-const canMine = (state,mine) => mine?.kind === 'mine' && !mine.mineAt && mine.coal + baseCoal(mine) <= stationCapacity(mine,state);
+export const canMine = (state,mine) => mine?.kind === 'mine' && !mine.mineAt && mine.coal + baseCoal(mine) <= stationCapacity(mine,state);
 function startMining(state,mine,worker) {
   if (!canMine(state,mine)) return false;
   mine.mineAt = state.time + rules.mine.timeMs * perkEffect(worker,'mine',1) / ((1 + rules.station.baseSpeedUpgrade * tuning(mine,'speed')) * skilledWorkRate(worker,'strength',rules.mine.strengthRate));
@@ -254,6 +275,19 @@ function startMining(state,mine,worker) {
   }
   mine.pendingCoal = Math.min(stationCapacity(mine,state) - mine.coal, (baseCoal(mine) + perkEffect(worker,'coal')) * yieldFactor);
   if (worker) mine.minerId = worker.id;
+  return true;
+}
+
+export function startRobotProduction(state, site, kind, id) {
+  if (!site || kind === 'craft' && (site.level === 3 || site.automatic === false)) return false;
+  if (state.workers.some(worker => worker.siteId === site.id && worker.workRole === (kind === 'craft' ? 'maker' : 'miner'))) return false;
+  if (kind === 'craft') {
+    if (!startBatch(state,site,site.recipe,'robot')) return false;
+    site.batch.robotId = id;
+    return true;
+  }
+  if (!startMining(state,site)) return false;
+  site.mineRobot = id;
   return true;
 }
 
@@ -338,6 +372,9 @@ export const industryActions = {
     const shop = industrySite(state, id);
     if (shop?.kind !== 'workshop' || shop.riverMill || !recipeUnlocked(state,key) || RECIPES[key].level > shop.level || shop.recipe === key) return false;
     shop.recipe = key;
+    const maker = state.workers.find(worker => worker.siteId === shop.id && worker.workRole === 'maker');
+    shop.setupUntil = state.time + ESTATE_MODERN.workshopSetupMs * (hasResearch(state,'quickFixture') ? ESTATE_MODERN.quickSetupFactor : 1)
+      * (state.upgrades.includes('toolRoll') ? ESTATE_MODERN.toolRollFactor : 1) * perkEffect(maker,'setup',1);
     return true;
   },
   toggleWorkshop(state, { id }) {
@@ -434,6 +471,7 @@ const freightLoads = freight => freight ? [freight,...(freight.more ?? [])] : []
 export function* freightShipments(state) {
   for (const { trip, fuelWaitAt } of state.industry.tractors) if (trip) yield {trip,loaded:!!trip.loaded,fuelWait:fuelWaitAt !== undefined};
   for (const { freight } of state.workers) for (const trip of freightLoads(freight)) yield {trip,loaded:!!freight.loaded};
+  for (const { task } of state.robotics?.units ?? []) if (task?.kind === 'freight' && !task.recovery) yield {trip:task,loaded:task.loaded};
 }
 
 function pickupReservations(state) {
@@ -461,10 +499,15 @@ export function returnPorterCargo(state, worker) {
   for (const {item,amount} of cargoItems(worker.industryCargo)) adjustStock(state,item,amount,home);
   delete worker.industryCargo;
 }
-export const incomingGoods = (state, id, key) => (state.industry?.tractors ?? []).reduce((n, { trip }) =>
-  n + (trip?.item === key ? (trip.to === id ? trip.amount - (trip.nextDrop?.amount ?? 0) : 0)
-    + (trip.nextDrop?.to === id ? trip.nextDrop.amount : 0) : 0), 0) + (state.workers ?? []).reduce((n, { freight }) =>
-  n + freightLoads(freight).reduce((total,trip) => total + (trip.to === id && trip.item === key ? trip.amount : 0),0), 0);
+export function incomingGoods(state, id, key) {
+  let amount = 0;
+  for (const {trip} of freightShipments(state)) {
+    if (trip.item !== key || trip.contract !== undefined && state.contracts?.active[trip.to]?.serial !== trip.contract) continue;
+    if (trip.to === id) amount += trip.amount - (trip.nextDrop?.amount ?? 0);
+    if (trip.nextDrop?.to === id) amount += trip.nextDrop.amount;
+  }
+  return amount;
+}
 function budget(state, store, key) {
   return (store.inputs[key] ?? 0) + incomingGoods(state, store.id, key)
     + state.workers.reduce((sum,{industryCargo}) => sum + (industryCargo?.siteId === store.id
@@ -490,7 +533,7 @@ const trailerLimit = (state, base, item, from, to, powered) => base
   + (item === 'fuel' && state.upgrades.includes('fuelCrates') ? rules.tractor.fuelCrates : 0)
   + (powered && item !== 'basket' && (from?.extras?.roadsideDepot || to?.extras?.roadsideDepot) ? rules.warehouse.trailerBonus : 0);
 
-function deliveryOffers(state, cargoLimit, basketCount = 0) {
+export function deliveryOffers(state, cargoLimit, basketCount = 0, robotGeneration = 0) {
   const options = [];
   const platforms = homesFor(state);
   const sources = new Map([...platforms.map(home => [homeId(home),home]), ...state.industry.workshops.map(site => [site.id,site]),
@@ -499,13 +542,14 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
 
   const offer = (from, to, amount, priority, item, source, destination, urgent = false) => {
     if (amount <= 0 || state.industry.paused[source] || state.industry.paused[destination]) return;
+    const backlog = amount;
     const reserved = booked.get(`${source}/${item}`) ?? 0;
     amount = item === 'basket' ? amount - reserved : Math.min(amount,sourceStock(state,sources.get(source),item)
       - Math.max(freightReserve(state,source),source === 'house' && item === 'apples' ? to.reserve ?? 0 : 0) - reserved);
     if (amount > 0) {
       options.push({ from:{x:from.x,y:from.y}, toPoint:{x:to.x,y:to.y}, item, source, to:destination,
         amount:Math.min(item === 'basket' ? basketCount : trailerLimit(state,cargoLimit,item,from,to,basketCount),amount),
-        priority: priority * (state.industry.priority[destination] ?? 1), urgent });
+        contract:state.contracts?.active[destination]?.serial, backlog, priority: priority * (state.industry.priority[destination] ?? 1), urgent });
     }
   };
   const meeting = state.scientist?.stage === 'accepted' && scientistStall(state);
@@ -515,6 +559,20 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
     for (const home of platforms) offer(home, meeting, Math.min(homeStock(state,home,item), need), rules.freightPriority.scientist, item, homeId(home), SCIENTIST_TARGET);
     for (const shop of state.industry.workshops) offer(shop, meeting, Math.min(shop.output[item] ?? 0, need), rules.freightPriority.scientist, item, shop.id, SCIENTIST_TARGET);
     if (item === 'coal' || item === 'fuel') for (const mine of state.industry.mines) offer(mine, meeting, Math.min(mine[item], need), rules.freightPriority.scientist, item, mine.id, SCIENTIST_TARGET);
+  }
+  for (const terminal of [...state.industry.truckStops ?? [],...state.industry.riverPorts ?? []]) {
+    const manifest = contractSlot(state,terminal);
+    if (!manifest) continue;
+    for (const item of Object.keys(CONTRACT_OFFERS[manifest.offer].needs)) {
+      const need = remainingContract(state,terminal.id,item);
+      if (!need) continue;
+      const urgent = manifest.deadline - state.time < CONTRACT_BALANCE.departureMs[terminal.kind] * 2;
+      for (const home of platforms) offer(home,terminal,need,urgent ? 7 : 4,item,homeId(home),terminal.id,urgent);
+      for (const shop of state.industry.workshops) offer(shop,terminal,need,urgent ? 8 : 5,item,shop.id,terminal.id,urgent);
+      for (const mine of state.industry.mines) if (storedMineGoods.includes(item)) {
+        offer(mine,terminal,need,urgent ? 7 : 4,item,mine.id,terminal.id,urgent);
+      }
+    }
   }
   for (const generator of researchSites(state).filter(site => site.kind === 'generator')) {
     const key = generator.fuel;
@@ -553,7 +611,7 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
       }
     }
     if (shop.automatic === false || !(shop.level === 3 || shop.riverMill
-      || state.workers.some(worker => worker.siteId === shop.id && worker.workRole === 'maker'))) continue;
+      || robotGeneration >= 2 || state.workers.some(worker => worker.siteId === shop.id && worker.workRole === 'maker'))) continue;
     const inputs = workshopInputs(shop);
     const missing = urgentWorkshopInputs(state,shop,inputs);
     for (const item of Object.keys(inputs)) {
@@ -569,11 +627,12 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
   for (const stall of state.trade.stalls) {
     const order = stall.customers.find(customer => customer.phase === 'queue')?.order;
     const stocked = state.workers.some(worker => worker.stallId === stall.id && ['restock','vendor'].includes(worker.workRole));
-    if (!order?.accepted && !stocked) continue;
+    const robotStock = robotGeneration >= 3 && !state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor');
+    if (!order?.accepted && !stocked && !robotStock) continue;
     for (const item of ['apples', 'berries', ...PRODUCED_GOODS]) {
       const capacity = shelfRoom(state, stall, item);
-      const requested = order?.accepted ? order[item] ?? 0 : 0;
-      const target = stocked ? stallStockTarget(state,stall,item,requested) : requested;
+      const requested = order?.accepted || robotStock ? order?.[item] ?? 0 : 0;
+      const target = stocked || robotStock && ['apples','berries'].includes(item) ? stallStockTarget(state,stall,item,requested) : requested;
       const amount = target - (stall.stock[item] ?? 0) - incomingStallGoods(state, stall, item);
       for (const house of platforms) {
         const warehouse = Math.max(0, homeStock(state, house, item) - (item === 'apples' && !house.id ? stall.reserve : 0));
@@ -589,7 +648,7 @@ function deliveryOffers(state, cargoLimit, basketCount = 0) {
 
 function chooseDelivery(state, tractor) {
   const trailer = state.upgrades.includes('roadFreight');
-  const cargoLimit = (trailer ? rules.tractor.trailer : rules.tractor.cargo) + (state.upgrades.includes('freightHub') ? rules.tractor.freightHub : 0) + (hasResearch(state,'freight') ? rules.tractor.freightResearch : 0);
+  const cargoLimit = (trailer ? rules.tractor.trailer : rules.tractor.cargo) + (state.upgrades.includes('freightHub') ? rules.tractor.freightHub : 0) + (hasResearch(state,'freight') ? rules.tractor.freightResearch : 0) + (state.contracts?.awards.gardenFleet ? CONTRACT_BALANCE.majorCargoBonus : 0);
   const options = deliveryOffers(state,cargoLimit,trailer ? rules.tractor.trailerBaskets : rules.tractor.baskets);
   const efficiency = (trip, cost) => trip.priority * (trip.item === 'basket' ? trip.amount * rules.tractor.tripBasketWeight : trip.amount + rules.tractor.tripCargoBonus) / (rules.tractor.tripStartDistance + cost);
   const estimate = trip => (distance(tractor, trip.from) + distance(trip.from, trip.toPoint)) / PATH_BALANCE.pavedSpeed;
@@ -604,12 +663,12 @@ function chooseDelivery(state, tractor) {
     if (!full) continue;
     const value = efficiency(trip, empty.cost + full.cost);
     if (trip.urgent === urgent && value <= score) continue;
-    best = { item: trip.item, amount: trip.amount, source: trip.source, to: trip.to, from: { x: trip.from.x, y: trip.from.y }, toPoint: { x: trip.toPoint.x, y: trip.toPoint.y },
+    best = { contract:trip.contract, item: trip.item, amount: trip.amount, source: trip.source, to: trip.to, from: { x: trip.from.x, y: trip.from.y }, toPoint: { x: trip.toPoint.x, y: trip.toPoint.y },
       route: routeTo(tractor, trip.from, empty), loadedRoute: routeTo(trip.from, trip.toPoint, full) };
     score = value;
     urgent = trip.urgent;
   }
-  if (best && best.item !== 'basket' && !best.to.startsWith('house')) {
+  if (best && best.contract === undefined && best.item !== 'basket' && !best.to.startsWith('house')) {
     const source = industrySite(state, best.source);
     const stock = sourceStock(state,source ?? HOUSE,best.item) - (pickupReservations(state).get(`${best.source}/${best.item}`) ?? 0);
     const stallReserve = best.source === 'house' && best.item === 'apples'
@@ -618,7 +677,7 @@ function chooseDelivery(state, tractor) {
       trailerLimit(state,cargoLimit,best.item,source,industrySite(state,best.to),true)) - best.amount;
     if (space <= 0) return best;
     for (const other of options) {
-      if (other.source !== best.source || other.item !== best.item || other.to === best.to || other.to.startsWith('house')
+      if (other.contract !== undefined || other.source !== best.source || other.item !== best.item || other.to === best.to || other.to.startsWith('house')
         || distance(best.toPoint, other.toPoint) > rules.tractor.extraStopReach || other.to.startsWith('stall:') && best.item === 'apples') continue;
       if (!findFreightRoute(best.toPoint, other.toPoint, state.industry.roads)) continue;
       const amount = Math.min(space, other.amount);
@@ -630,12 +689,13 @@ function chooseDelivery(state, tractor) {
   return best;
 }
 
-function loadTractor(state, trip) {
+export function loadFreight(state, trip) {
+  if (trip.contract !== undefined && state.contracts?.active[trip.to]?.serial !== trip.contract) return false;
   if (trip.item === 'basket') {
     const orchard = state.orchards.find(item => item.id === trip.source);
     if (!orchard) return false;
     trip.baskets = [];
-    while (trip.baskets.length < trip.amount && orchard.ready.length) trip.baskets.push(takeReady(orchard));
+    while (trip.baskets.length < trip.amount && orchard.ready.length) trip.baskets.push(takeReady(orchard,state.time));
     trip.amount = trip.baskets.length;
     return trip.amount > 0;
   }
@@ -660,9 +720,11 @@ function loadTractor(state, trip) {
   return trip.amount > 0;
 }
 
-function unloadTractor(state, trip, deposit, worker) {
+export function unloadFreight(state, trip, deposit, worker) {
   if (industrySite(state, trip.source)?.kind === 'workshop') state.industry.firstWorkshopDelivery = true;
   if (trip.baskets) {
+    const orchard = state.orchards.find(orchard => orchard.id === trip.source);
+    if (orchard && Number.isFinite(trip.loadedAt)) orchard.lastTravelMs = state.time - trip.loadedAt;
     for (const cargo of trip.baskets) deposit(state, cargo, trip.source, worker, homesFor(state).find(home => homeId(home) === trip.to) ?? (trip.toPoint && nearestHome(state, trip.toPoint)) ?? HOUSE);
     return;
   }
@@ -670,7 +732,18 @@ function unloadTractor(state, trip, deposit, worker) {
   const stall = state.trade.stalls.find(stall => `stall:${stall.id}` === trip.to);
   const generator = researchSite(state,trip.to);
   recordWork(state,worker,'delivered',trip.amount);
-  if (trip.to === SCIENTIST_TARGET) depositScientist(state,trip.item,trip.amount,worker ?? trip.toPoint);
+  const terminal = industrySite(state,trip.to);
+  if (isTerminal(terminal)) {
+    const accepted = trip.contract === undefined || state.contracts?.active[terminal.id]?.serial === trip.contract
+      ? receiveContractCargo(state,terminal.id,trip.item,trip.amount) : 0;
+    if (accepted && worker) {
+      worker.lastContract = terminal.id;
+      if (workerPerks(worker).includes('ferryKeeper')) state.contracts.active[terminal.id].holdDeparture = true;
+      uniqueWork(state,worker,'terminal');
+    }
+    if (accepted < trip.amount) adjustStock(state,trip.item,trip.amount - accepted,nearestHome(state,terminal));
+  }
+  else if (trip.to === SCIENTIST_TARGET) depositScientist(state,trip.item,trip.amount,worker ?? trip.toPoint);
   else if (generator?.kind === 'generator') {
     const accepted = Math.min(trip.amount,Math.max(0,fuelCapacity(state) - (generator.stock[trip.item] ?? 0)));
     generator.stock[trip.item] = (generator.stock[trip.item] ?? 0) + accepted;
@@ -700,9 +773,12 @@ function workerAt(state, site, worker, seconds, plan = (actor, target) => routeT
   if (!worker.industryRoute) return null;
   worker.stamina = Math.max(0, worker.stamina - seconds * rules.porter.staminaDrain);
   const hauling = worker.freight?.loaded && workerPerks(worker).includes('longHauler');
+  const terminal = worker.freight?.loaded && state.contracts?.active[worker.freight.to];
+  const docking = terminal && terminal.departAt - state.time < CONTRACT_BALANCE.approachMs ? perkEffect(worker,'dockUrgency',1) : 1;
+  const roadside = researchSites(state).some(site => site.kind === 'roadShelter' && distance(worker,site) <= ESTATE_MODERN.roadsideRange);
   const cargo = worker.freight?.loaded || worker.industryCargo || worker.fuelCan || worker.powerCargo;
   return followRoute(worker, worker.industryRoute, (rules.porter.speed + (worker.stats.speed - RECRUITMENT.defaultStat) * rules.porter.speedPerStat) * movementPerks(state,worker)
-    * (hauling ? rules.porter.longHaulSpeed : 1) * (cargo ? loadingBayBonus(state,worker) : 1), seconds, state.industry.roads);
+    * docking * (roadside ? 1 + ESTATE_MODERN.roadsideBoost : 1) * (hauling ? rules.porter.longHaulSpeed : 1) * (cargo ? loadingBayBonus(state,worker) : 1), seconds, state.industry.roads);
 }
 
 const porterCapacity = (state,worker) => Math.max(1,rules.porter.cargo + Math.floor(worker.stats.strength * rules.porter.cargoPerStrength) + freightPerkBonus(worker)
@@ -714,7 +790,8 @@ function moveGlobalCourier(state, worker, seconds, walk, deposit, queue) {
     (1 + (trip.loadedAt ? distance(worker,trip.toPoint) : distance(worker,trip.from) + distance(trip.from,trip.toPoint)) / rules.porter.distanceScale);
   if (!worker.freight && (worker.freightRetryAt ?? 0) <= state.time) {
     const limit = porterCapacity(state,worker);
-    const options = deliveryOffers(state,limit).sort((a,b) => Number(b.urgent)-Number(a.urgent) || value(b)-value(a));
+    const options = deliveryOffers(state,limit + perkEffect(worker,'shortCargo')).map(offer =>
+      distance(offer.from,offer.toPoint) <= ESTATE_MODERN.shortBasketReach ? offer : {...offer,amount:Math.min(limit,offer.amount)}).sort((a,b) => Number(b.urgent)-Number(a.urgent) || value(b)-value(a));
     const reachable = (from,to) => canWalkStraight(from,to) || findRoute(from,to,state.industry.roads);
     const offer = options.find(trip => reachable(worker,trip.from) && reachable(trip.from,trip.toPoint));
     if (offer) {
@@ -748,13 +825,13 @@ function moveGlobalCourier(state, worker, seconds, walk, deposit, queue) {
   }
   if (!arrived) return;
   if (!trip.loaded) {
-    const loads = freightLoads(trip).filter(order => loadTractor(state,order)).map(({more,...order}) => ({ ...order,loadedAt:state.time }));
+    const loads = freightLoads(trip).filter(order => loadFreight(state,order)).map(({more,...order}) => ({ ...order,loadedAt:state.time }));
     loads.sort((a,b) => value(b)-value(a));
     if (loads.length) worker.freight = { ...loads[0],more:loads.slice(1),loaded:true };
     else delete worker.freight;
     return;
   }
-  unloadTractor(state,trip,deposit,worker);
+  unloadFreight(state,trip,deposit,worker);
   queue[trip.to] = state.time;
   worker.stamina = Math.max(0,worker.stamina-rules.porter.deliveredStrain);
   uniqueWork(state,worker,'restock');
@@ -887,6 +964,63 @@ function movePorter(state, site, worker, seconds, walk) {
   fetch(Object.keys(needs));
 }
 
+export function restockWorkshopJars(state,shop) {
+  const jarsNeeded = RECIPES[shop.recipe].needs.jars ?? 0;
+  if (!jarsNeeded || shop.automatic === false) return;
+  const jarsToBuy = jarsNeeded * rules.crafting.jarsPurchaseBatches - stockCount(state,'jars') - budget(state,shop,'jars');
+  if (jarsToBuy < jarsNeeded * rules.crafting.jarsReorderBatches || state.trade.coins < jarsToBuy * JAR_PRICE) return;
+  state.trade.coins -= jarsToBuy * JAR_PRICE;
+  adjustStock(state, 'jars', jarsToBuy, nearestHome(state,shop));
+  rememberProduction(state,'jars');
+}
+
+function finishBatch(state,shop,batch) {
+  const {key} = batch;
+  const amount = batch.amount ?? RECIPES[key].amount + Number(state.upgrades.includes('largerBatches'));
+  if (batch.intermediate) shop.inputs[key] = (shop.inputs[key] ?? 0) + amount;
+  else shop.output[key] = (shop.output[key] ?? 0) + amount;
+  rememberGood(state,key);
+  rememberProduction(state,key);
+  if (GOODS[key].value && !state.industry.knownProducts.includes(key)) state.industry.knownProducts.push(key);
+  recordReceipt(state,shop.id,GOODS[key].icon,amount);
+  state.xpProgress += amount * rules.crafting.xpPerOutput;
+  const maker = state.workers.find(worker => worker.id === batch.workerId);
+  recordWork(state,maker,'crafted',amount);
+  uniqueWork(state,maker,'maker');
+  const recycle = perkEffect(maker,'jarRecycle');
+  if (recycle && RECIPES[key].needs.jars) {
+    maker.jarCycles = (maker.jarCycles ?? 0) + 1;
+    if (maker.jarCycles % recycle === 0) {
+      shop.inputs.jars = (shop.inputs.jars ?? 0) + 1;
+      maker.perkCue = 'cleanMix'; maker.perkCueUntil = state.time + 850;
+    }
+  }
+}
+
+function runParallelBatch(state,shop,maker) {
+  if (!perkEffect(maker,'parallelBatch') || shop.sideBatch) return null;
+  const primary = shop.batch;
+  shop.batch = null;
+  const required = Object.keys(RECIPES[shop.recipe].needs).find(item => (shop.inputs[item] ?? 0) < RECIPES[shop.recipe].needs[item] * 2
+    && item !== shop.recipe && canCraft(state,shop,item));
+  if (required && startBatch(state,shop,required,'worker',maker)) {
+    shop.sideBatch = { ...shop.batch,intermediate:true };
+    maker.perkCue = 'soloWorks'; maker.perkCueUntil = state.time + 1300;
+  }
+  shop.batch = primary;
+  return shop.sideBatch ? required : null;
+}
+
+function chooseAlternateBatch(state,shop,maker) {
+  const part = runParallelBatch(state,shop,maker);
+  if (part) return part;
+  if (!perkEffect(maker,'fallbackBatch')) return null;
+  const candidate = Object.keys(RECIPES).find(key => key !== shop.recipe && canCraft(state,shop,key));
+  if (!candidate || !startBatch(state,shop,candidate,'worker',maker)) return null;
+  maker.perkCue = 'shiftOwner'; maker.perkCueUntil = state.time + 1200;
+  return candidate;
+}
+
 export function advanceIndustry(state, seconds, deposit, plan) {
   if (!state.industry.unlocked) return;
   const walk = (site, worker, elapsed) => workerAt(state, site, worker, elapsed, plan);
@@ -906,32 +1040,21 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       moveGlobalCourier(state,worker,seconds,walk,deposit,queue);
     }
   }
+  const covering = new Map(state.industry.workshops.flatMap(shop =>
+    [shop.batch?.workerId,shop.sideBatch?.workerId].filter(Boolean).map(id => [id,shop.id])));
   for (const shop of state.industry.workshops) {
     if (shop.electric && shop.batch?.method === 'factory') shop.batch.until += 1000 * seconds * (1 - (shop.power ?? 0));
     if (shop.batch?.until <= state.time) {
-      const { key } = shop.batch;
-      const amount = shop.batch.amount ?? RECIPES[key].amount + Number(state.upgrades.includes('largerBatches'));
-      shop.output[key] = (shop.output[key] ?? 0) + amount;
-      rememberGood(state, key);
-      rememberProduction(state,key);
-      if (GOODS[key].value && !state.industry.knownProducts.includes(key)) state.industry.knownProducts.push(key);
-      recordReceipt(state, shop.id, GOODS[key].icon, amount);
-      state.xpProgress += amount * rules.crafting.xpPerOutput;
-      const maker = state.workers.find(worker => worker.id === shop.batch.workerId);
-      recordWork(state,maker,'crafted',amount);
-      uniqueWork(state,maker,'maker');
+      finishBatch(state,shop,shop.batch);
       shop.batch = null;
     }
-    const maker = available('maker', shop.id);
-    const jarsNeeded = RECIPES[shop.recipe].needs.jars ?? 0;
-    if (jarsNeeded && shop.automatic !== false && (maker || shop.level === 3)) {
-      const jarsToBuy = jarsNeeded * rules.crafting.jarsPurchaseBatches - stockCount(state,'jars') - budget(state,shop,'jars');
-      if (jarsToBuy >= jarsNeeded * rules.crafting.jarsReorderBatches && state.trade.coins >= jarsToBuy * JAR_PRICE) {
-        state.trade.coins -= jarsToBuy * JAR_PRICE;
-        adjustStock(state, 'jars', jarsToBuy, nearestHome(state,shop));
-        rememberProduction(state,'jars');
-      }
+    if (shop.sideBatch?.until <= state.time) {
+      finishBatch(state,shop,shop.sideBatch);
+      delete shop.sideBatch;
     }
+    const assigned = available('maker', shop.id);
+    const maker = assigned && (!covering.has(assigned.id) || covering.get(assigned.id) === shop.id) ? assigned : undefined;
+    if (maker || shop.level === 3) restockWorkshopJars(state,shop);
     const porter = available('porter', shop.id);
     if (porter) movePorter(state, shop, porter, seconds, walk);
     if (shop.automatic === false) continue;
@@ -940,9 +1063,23 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       if (!shop.batch && startBatch(state,shop,shop.recipe,'factory',helper) && helper) {
         helper.stamina = Math.max(0,helper.stamina - RECIPES[shop.recipe].ms / rules.crafting.helperStaminaMs);
       }
+    } else if (shop.batch && maker && distance(shop,maker) <= 1) {
+      runParallelBatch(state,shop,maker);
     } else if (shop.riverMill && !shop.batch) startBatch(state,shop,'flour','worker',undefined);
-    else if (!shop.batch && maker && walk(shop,maker,seconds) && startBatch(state,shop,shop.recipe,'worker',maker)) {
-      maker.stamina = Math.max(0,maker.stamina - RECIPES[shop.recipe].ms / 1000);
+    else if (!shop.batch) {
+      const substitute = !maker && state.workers.find(worker => perkEffect(worker,'relief') && worker.workRole === 'maker'
+        && !covering.has(worker.id) && worker.sleepUntil === null && worker.stamina > 0 && !worker.train && !worker.pairing && !worker.stayAt
+        && !worker.expeditionId && !worker.retirePending && !worker.pendingAssignment && distance(worker,shop) <= ESTATE_MODERN.reliefRadius
+        && !state.jobs.some(job => job.workers.includes(worker.id)) && canCraft(state,shop,shop.recipe)
+        && !canCraft(state,industrySite(state,worker.siteId),industrySite(state,worker.siteId)?.recipe));
+      const operator = maker ?? substitute;
+      if (!operator || !walk(shop,operator,seconds)) continue;
+      const key = startBatch(state,shop,shop.recipe,'worker',operator) ? shop.recipe : chooseAlternateBatch(state,shop,operator);
+      if (key) {
+        covering.set(operator.id,shop.id);
+        operator.stamina = Math.max(0,operator.stamina - RECIPES[key].ms / 1000);
+        if (substitute) { substitute.perkCue = 'reliefShift'; substitute.perkCueUntil = state.time + 1250; }
+      }
     }
   }
   for (const mine of state.industry.mines) {
@@ -958,6 +1095,7 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       mine.mineAt = null;
       delete mine.pendingCoal;
       delete mine.minerId;
+      delete mine.mineRobot;
       uniqueWork(state,starter,'miner');
     }
     const porter = available('porter', mine.id);
@@ -996,7 +1134,7 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       const planned = findFreightRoute(tractor, target, state.industry.roads);
       const route = planned && routeTo(tractor, target, planned);
       if (!route) {
-        if (trip.loaded) unloadTractor(state, { ...trip, to: 'house' }, deposit);
+        if (trip.loaded) unloadFreight(state, { ...trip, to: 'house' }, deposit);
         tractor.trip = null;
         continue;
       }
@@ -1016,19 +1154,19 @@ export function advanceIndustry(state, seconds, deposit, plan) {
       freeFuel ? undefined : traveled => { tractor.tank = Math.max(0,tractor.tank - traveled / secondsPerFuel); });
     if (rider) Object.assign(rider, { x: tractor.x, y: tractor.y, left: tractor.left });
     if (!arrived) continue;
-    if (!trip.loaded && loadTractor(state, trip)) {
+    if (!trip.loaded && loadFreight(state, trip)) {
       trip.loaded = true;
       const planned = findFreightRoute(tractor, trip.toPoint, state.industry.roads);
       if (planned) trip.route = routeTo(tractor, trip.toPoint, planned);
       else {
-        unloadTractor(state, { ...trip, to: 'house' }, deposit);
+        unloadFreight(state, { ...trip, to: 'house' }, deposit);
         tractor.trip = null;
       }
       continue;
     }
     if (trip.loaded) {
       const next = trip.nextDrop;
-      unloadTractor(state, next ? { ...trip, amount: trip.amount - next.amount } : trip, deposit, rider);
+      unloadFreight(state, next ? { ...trip, amount: trip.amount - next.amount } : trip, deposit, rider);
       state.industry.deliveries++;
       if (next) {
         Object.assign(trip, next);

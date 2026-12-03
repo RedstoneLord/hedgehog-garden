@@ -1,3 +1,4 @@
+import { ESTATE_MODERN, PLOT_RETROFITS, PRODUCED_GOODS } from './config.js';
 import { MINERAL_SUPPLY, LAND_PLACEMENT as landPlacement, MARKET_BALANCE as market, FARM_BALANCE as farmRules,
   UNIQUE_EFFECTS, STARTING_TRADE, EXPEDITION_SALES, WILD_BERRY_SITES as wildSites,
   ADDITIONAL_WILD_BERRY_SITES as additionalWildSites, LAND_FOOTPRINT as patchSize,
@@ -16,7 +17,7 @@ import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurch
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_ENTRANCES, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
-import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome, PRODUCED_GOODS, rememberProduction, stockCount } from './industry.js';
+import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome,  rememberProduction, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
@@ -210,11 +211,17 @@ function spawnCustomer(state, stall, random) {
   const gate = random(state) < market.nearestEntranceChance ? sorted[0] : sorted[Math.floor(random(state) * sorted.length)];
   const order = { apples, berries, coins: Math.floor(coins * market.rawPriceRate), line, accepted: false, commission: !!firstBerry };
   const products = state.industry?.knownProducts ?? [];
-  if (!firstBerry && products.length && random(state) < market.productOrderChance) {
+  const fair = !firstBerry && hasResearch(state,'estateFair') && state.time >= (stall.fairAt ?? 0);
+  if (!firstBerry && products.length && (fair || random(state) < market.productOrderChance)) {
     const key = products[Math.floor(random(state) * products.length)];
     const amount = market.productOrderMin + Math.floor(random(state) * market.productOrderVariants);
     Object.assign(order, { apples: 0, berries: 0, [key]: amount, coins: market.productOrderBaseCoins + amount * GOODS[key].value,
       line: productLine(key, kind, state.nextId) });
+    if (fair) {
+      order.coins = Math.floor(order.coins * ESTATE_MODERN.fairPay);
+      order.line = `Мне для ярмарки! ${order.line}`;
+      stall.fairAt = state.time + ESTATE_MODERN.fairOrderMs;
+    }
   }
   stall.customers.push({ id: state.nextId++, kind, ...TRADE_GATES[gate], gate, order, phase: 'walk',
     route: customerRoute(stall,gate) });
@@ -259,7 +266,9 @@ export function advanceCustomers(state, seconds, random) {
       spawnCustomer(state,stall,random);
       stall.traffic = trafficLevel(marketDemand(state, stall, stall.road, stall.id).score);
       const returning = state.upgrades.includes('returningGuests') && state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor');
-      stall.spawnAt = state.time + visitorWait(state, stall) * (returning ? market.returningVisitorFactor : 1) / (1 + decorationBonus(state,stall,'market'));
+      const show = hasResearch(state,'exhibition') && new Set(state.trees.filter(tree => tree.fruit
+        && distance(tree,stall) <= ESTATE_MODERN.exhibitionRadius).map(tree => tree.variety)).size >= ESTATE_MODERN.exhibitionCrops;
+      stall.spawnAt = state.time + visitorWait(state, stall) / (show ? 1 + ESTATE_MODERN.exhibitionBonus : 1) * (returning ? market.returningVisitorFactor : 1) / (1 + decorationBonus(state,stall,'market'));
     }
   }
 }
@@ -296,6 +305,15 @@ function completeSale(state, stall, customer, worker) {
   if (state.trade.sales === 1) explain(state, 'firstSale', 'Первая продажа! Монеты можно потратить на полки, вывеску и место для очереди. Продавец-ёжик тоже сможет принимать заказы.');
   else if (state.trade.sales === EXPEDITION_SALES) explain(state,'expeditions','На дальних тропах теперь можно заметить необычные следы. Некоторые из них ведут к местам для временных вылазок.');
   return true;
+}
+
+export function serveWithRobot(state, stall, customerId) {
+  const customer = frontCustomer(stall);
+  if (!customer || customer.id !== customerId || !canServe(stall,customer.order)
+    || (!customer.order.accepted && customer.order.berries && !mayOfferBerries(state))
+    || state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor')) return false;
+  acceptCustomerOrder(state,customer);
+  return completeSale(state,stall,customer);
 }
 
 export const landFootprint = point => ({ x: point.x - patchSize.width / 2, y: point.y - patchSize.height / 2, ...patchSize });
@@ -447,7 +465,7 @@ export function startCropGrowth(state, tree) {
   const duration = tree.variety === 'berry' ? (farm.rich ? farmRules.richBerryMs : farmRules.regularBerryMs) : VARIETIES[tree.variety].regrowth;
   const wetland = tree.variety === 'marshBerry' && hasResearch(state,'wetlandCrops') && riverDistance(tree) < farmRules.wetlandRadius;
   tree.readyAt = state.time + duration * (1 - globalUpgradeBonus(state, 'greenhouse'))
-    * (state.upgrades.includes('farmWater') ? farmRules.waterUpgradeFactor : 1) * (farm?.glazed ? farmRules.glassFactor : 1) * (wetland ? farmRules.wetlandFactor : 1);
+    * (state.upgrades.includes('farmWater') ? farmRules.waterUpgradeFactor : 1) * (farm?.glazed ? hasResearch(state,'greenhouseModern') ? 1 / PLOT_RETROFITS.glassBoost : farmRules.glassFactor : 1) * (wetland ? farmRules.wetlandFactor : 1);
 }
 export function waterByPerk(state) {
   if (riverDry(state)) return;
