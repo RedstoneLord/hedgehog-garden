@@ -1,6 +1,22 @@
 .industry-screen { background: #352c3b; color: #f8e6be; }
 .industry-body { width: min(1100px, 100%); margin: auto; padding: clamp(12px, 3vw, 30px); display: grid; gap: 12px; }
 .industry-tabs, .industry-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.industry-navigation { position:sticky; top:0; z-index:2; background:#362a38; border-bottom:2px solid #ad7d56; }
+.industry-navigation .market-header { position:relative; border:0; box-shadow:none; }
+.industry-tabs { width:min(1100px,100%); margin-inline:auto; padding:0 clamp(12px,3vw,30px) 8px; }
+.industry-tab-short { display:none; }
+.industry-panel[data-open] { scroll-margin-top:128px; }
+.industry-first-batch { margin:0; padding-left:22px; }
+.industry-freight summary, .estate-map-layers summary { color:#ffe0a3; padding-block:8px; cursor:pointer; }
+.industry-freight .industry-buttons { align-items:flex-end; padding-top:6px; }
+.industry-freight .game-select { flex:1 1 158px; }
+.estate-map-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; }
+.estate-map-toolbar .game-select { flex:1; max-width:295px; }
+.estate-map-toolbar .game-select-toggle { min-height:40px; }
+.estate-map-zoom { display:flex; gap:4px; }
+.estate-map-zoom .pixel-button { width:42px; min-height:40px; }
+.estate-map-layers label { display:flex; align-items:center; gap:7px; min-height:38px; }
+.estate-map-layers input { accent-color:#cc9366; }
 .industry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 12px; }
 .industry-panel { padding: 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .industry-panel h3 { font-size: 20px; color: #ffe0a3; }
@@ -113,6 +129,12 @@
 }
 .industry-good { display: inline-flex; align-items: center; gap: 5px; }
 .warehouse-panel .industry-good .glyph { width: 22px; height: 22px; }
+.warehouse-panel .industry-good { display:grid; grid-template-columns:auto minmax(0,1fr) auto; overflow-wrap:anywhere; }
+.industry-good-qty { white-space:nowrap; }
+.warehouse-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:5px 12px; }
+.warehouse-filters .game-select { flex:1 1 155px; max-width:295px; }
+.warehouse-filters label { display:flex; align-items:center; gap:5px; min-height:32px; }
+.warehouse-filters input { accent-color:#cc9366; }
 .industry-panel .shortage { color: #ffb79b; }
 .industry-stock { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; }
 .industry-stock .industry-good { border-bottom: 1px solid #936d60; padding: 6px 0; }
@@ -175,7 +197,7 @@
 @media (max-width: 799px) {
   .game-shell { --mobile-menu-bottom: calc(env(safe-area-inset-bottom) + 6px); }
   .mobile-dock { display: flex; position: absolute; inset: auto 8px var(--mobile-menu-bottom); z-index: 35; gap: 4px; }
-  .mobile-dock button { flex: 1 1 0; padding: 5px 3px; min-width: 0; min-height: 42px; font-size: 11px; gap: 3px; }
+  .mobile-dock button { flex: 1 1 0; flex-direction:column; padding: 5px 3px; min-width: 0; min-height: 44px; font-size: 11px; gap: 3px; line-height:1.1; }
   .mobile-dock .glyph { width: 14px; height: 14px; }
   .game-shell .side-window:not(.open) { display: none; }
   .game-shell :is(.side-window.party, .side-window.shop).open {
@@ -229,10 +251,36 @@
 .industry-screen { background: linear-gradient(#241d2be8,#241d2bf5), var(--estate-backdrop) center / cover fixed; }
 .industry-screen .market-header { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .industry-screen .market-header h2 { flex: 1 1 auto; }
-.industry-minimap { width:100%; height:min(42vh,375px); image-rendering:pixelated; display:block; background:#231c2b; border:2px solid #7f5a62; touch-action:none; cursor:grab; }
-.industry-minimap:active { cursor:grabbing; }
+.industry-minimap { width:100%; height:min(42vh,375px); image-rendering:pixelated; display:block; background:#231c2b; border:2px solid #7f5a62; touch-action:pan-y; }
+.industry-minimap[data-zoomed=true] { touch-action:none; cursor:grab; }
+.industry-minimap[data-zoomed=true]:active { cursor:grabbing; }
 @media (max-width:799px) {
+  .industry-screen .market-header { flex-wrap:nowrap; gap:5px; padding-inline:9px; }
+  .industry-screen .market-header h2 { gap:4px; font-size:14px; }
+  .industry-screen .market-header p { gap:4px; font-size:12px; }
+  .industry-screen .market-header > button { padding-inline:7px; }
+  .industry-tabs { flex-wrap:nowrap; gap:4px; padding-inline:8px; }
+  .industry-tabs .pixel-button { flex:1 1 0; min-width:0; min-height:44px; flex-direction:column; padding:4px 2px; gap:2px; font-size:11px; }
+  .industry-tabs .glyph { width:14px; height:14px; }
+  .industry-tab-label { display:none; }
+  .industry-tab-short { display:inline; }
+  .industry-body { grid-template-columns:minmax(0,1fr); padding:9px; }
+  .industry-panel { padding:10px; }
+  .industry-station > button:first-child { min-width:0; min-height:42px; justify-content:flex-start; text-align:left; }
+  .industry-station .industry-station-map { grid-column:2; grid-row:1; min-height:42px; width:42px; }
+  .industry-station small { grid-column:1 / -1; overflow-wrap:anywhere; }
+  .industry-board .pixel-button { flex-direction:column; align-items:flex-start; gap:4px; min-height:44px; }
+  .industry-board small { overflow-wrap:anywhere; }
   .industry-minimap { height:auto; aspect-ratio:25 / 18; }
+}
+@media (max-width:480px) {
+  .industry-build-list { grid-template-columns:minmax(0,1fr); }
+  .industry-build-card { grid-template-columns:66px minmax(0,1fr); gap:5px 9px; }
+  .industry-build-card .industry-art { grid-row:1 / 4; width:66px; height:64px; align-self:center; }
+  .industry-build-card .industry-art > :is(svg,div) { width:58px; height:auto; }
+  .industry-build-card > .pixel-button { justify-self:start; min-height:42px; }
+  .industry-road-row { flex-wrap:wrap; }
+  .workshop-production .industry-buttons > .pixel-button { min-height:42px; text-align:left; }
 }
 .zone-key { width:10px; height:10px; display:inline-block; }
 .warehouse-panel small { color:#d4b5a5; }
@@ -244,7 +292,6 @@
 .industry-minimap .estate-wire { stroke: #87eae8; stroke-width: 2px; }
 @media (max-width: 799px) {
   .hud-actions .research-toggle { display: none; }
-  .mobile-dock:has(.mobile-research) button { flex-direction: column; min-height: 44px; line-height: 1.1; }
 }
 
 @media (min-width: 800px) and (max-width: 1290px) {

@@ -28,7 +28,7 @@ import { marketDemand, soilRate } from './siting.js';
 import { useGameAudio } from './sound.js';
 import { ProfileGlyph } from './profile-art.jsx';
 import { PerkIcon } from './perk-art.jsx';
-import { perkDescription, PERK_TIERS } from './perks.js';
+import { perkDescription, PERK_TIERS, workerPerks } from './perks.js';
 import { availablePerkJobs, JobAdvice } from './job-advice.jsx';
 import { TeamScreen } from './team-screen.jsx';
 import { MainMenu } from './main-menu.jsx';
@@ -48,12 +48,17 @@ import { encodeSave } from './save-format.js';
 import { createSaveSlots } from './save-slots.js';
 import { GameSelect } from './game-select.jsx';
 import { WorkBoard } from './work-board.jsx';
+import { pairingInProgress } from './development.js';
+import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 import { FOREST_SIGHTS, ForestSight } from './forest-sights.jsx';
 import './style.css';
 import './industry.css';
 import './tutorial.css';
 
 const number = new Intl.NumberFormat('ru-RU');
+const compactNumber = new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:1});
+const hudAmount = value => <><span className="hud-full-amount">{number.format(value)}</span>
+  <span className="hud-compact-amount">{value >= 10_000 ? compactNumber.format(value) : number.format(value)}</span></>;
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const xy = ({ x, y }) => ({ left: x, top: y });
 function roadPixelPath({from,to}) {
@@ -207,7 +212,8 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   }
   if (kind === 'research-site') return <button type="button" className="map-item industry-item research-item" style={base}
     aria-label={`Открыть: ${stationLabel(item.site)}`} onClick={event => handlers.industry(event,item.site)}>
-    <ResearchStationArt kind={item.site.kind} active={item.site.power > 0 || item.site.output > 0 || item.site.charge > 0}/><span className="basket-label">{stationLabel(item.site)}</span>
+    <ResearchStationArt kind={item.site.kind} active={item.site.power > 0 || item.site.output > 0 || item.site.charge > 0}
+      pairing={item.site.kind === 'mating' && pairingInProgress(state,item.site.id)}/><span className="basket-label">{stationLabel(item.site)}</span>
     <ResourceReceipts receipts={receipts}/>
   </button>;
   if (kind === 'stall') return <button type="button" className="map-item stall-item" style={base}
@@ -799,10 +805,19 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
       const placeTooltip = `Место работы: ${destination}.`;
       const favoriteLabel = favorite ? 'Убрать из кучки' : 'Добавить в кучку';
       const optionsId = `assignment-${worker.id}`;
+      const perks = workerPerks(worker).filter(id => PERKS[id]);
       return <div key={worker.id} className="worker-card"
         onKeyDown={event => { if (event.key === 'Escape' && kind) { event.stopPropagation(); closeEditor(); } }}>
         <div className="worker-row">
-          <button type="button" className="worker-profile" onClick={() => onInspect(worker)}><HedgeSprite hedge={worker}/><span>{worker.name}<small>{destination}</small></span></button>
+          <button type="button" className="worker-profile" onClick={() => onInspect(worker)}>
+            <HedgeSprite hedge={worker}/>
+            <span>{worker.name}
+              {perks.length > 0 && <span className="worker-perk-strip" role="group" aria-label="Перки">
+                {perks.map(id => <span key={id} role="img" aria-label={PERKS[id].name} title={PERKS[id].name}><PerkIcon perk={id}/></span>)}
+              </span>}
+              <small>{destination}</small>
+            </span>
+          </button>
           <Tooltip label={jobTooltip}><button type="button" className="pixel-button mini worker-quick-action" aria-label={`${worker.name}. ${jobTooltip}`}
             aria-expanded={kind === 'role'} aria-controls={kind === 'role' ? optionsId : undefined}
             onClick={event => toggleEditor(event, worker.id, 'role')}>Работа</button></Tooltip>
@@ -830,7 +845,7 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
       </div>;
     })}
     {recruit && <section className="recruit-offer" aria-label="Кандидат">
-      <HedgeSprite hedge={recruit}/><strong>{recruit.name}</strong>
+      <HedgeSprite hedge={recruit}/><strong>{recruit.name} <HedgehogSexIcon worker={recruit}/></strong>
       <div className="recruit-stats">{Object.entries(recruit.stats).map(([key, value]) =>
         <span key={key} aria-label={`${({speed:'Скорость', strength:'Сила', endurance:'Выносливость', dexterity:'Ловкость', handling:'Сноровка', foraging:'Поиск'})[key]}: ${value}`}><ProfileGlyph name={key}/>{value}</span>)}</div>
       <p className="recruit-perk">{perk && <PerkIcon perk={recruit.perk}/>}<span>{perk ? `${PERK_TIERS.find(tier => tier.id === perk.tier).label}: ${perk.name}. ${perkDescription(recruit.perk,availablePerkJobs(state,places),true)}` : 'Без особого навыка'}</span></p>
@@ -950,6 +965,7 @@ function SaveTransfer({ state, onClose, onImport }) {
 }
 
 export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
+  const mobileTools = useRef(null);
   const [wide, setWide] = useState(() => (globalThis.innerWidth ?? 1440) >= 800);
   const [partyOpen, setPartyOpen] = useState(wide);
   const [shopOpen, setShopOpen] = useState(wide);
@@ -1255,7 +1271,10 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   else if (assigning) tutorial = `${assigning.name}: выбери сад на карте`;
   else if (placingSprinkler) tutorial = `Выбери место для разбрызгивателя — ${orchardName(orchard.id)}`;
   else if (mode === 'basket') tutorial = `Выбери место для корзины — ${orchardName(orchard.id)}`;
-  return <TooltipProvider><main className="game-shell" onKeyDown={event => { if (event.key === 'Escape' && mode && !reading) changeMode(null); }}>
+  return <TooltipProvider><main className="game-shell" onKeyDown={event => { if (event.key === 'Escape' && mode && !reading) changeMode(null); }}
+    onPointerDownCapture={event => {
+      if (mobileTools.current?.open && !mobileTools.current.contains(event.target)) mobileTools.current.open = false;
+    }}>
     <OrchardMap state={state} reveal={reveal} mode={mode} orchardId={selected?.id ?? (mode === 'basket' ? START_ORCHARD : null)} sprinklerId={sprinklerId}
       tutorialTarget={mapTarget && beginner.target} plantTarget={mapTarget && beginner.target === 'plant' ? beginner.point : null}
       movingStall={movingStall} roadStart={roadStart} selectedWorkerId={assigning?.id ?? profile?.id} focusPoint={focusPoint} onPoint={handleMapPoint}
@@ -1294,17 +1313,36 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
       onClay={() => { if (!mode) dispatch('digRiverClay'); }}/>
     <div className="hud">
       <button type="button" className="pixel-button square game-menu-toggle" aria-label="Главное меню" onClick={onMenu}><Glyph name="menu"/></button>
+      <details className="mobile-tools" ref={mobileTools} onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }} onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }
+      }}>
+        <summary className="pixel-button square" aria-label="Действия"><Glyph name="menu"/></summary>
+        <div className="mobile-tools-panel pixel-window">
+          <button type="button" className="pixel-button" onClick={() => { mobileTools.current.open = false; onMenu(); }}>{icon('menu','Главное меню')}</button>
+          <button type="button" className="pixel-button" onClick={() => { mobileTools.current.open = false; setSaveOpen(true); }}>{icon('save','Перенос сохранения')}</button>
+          {state.unlocked && <button type="button" className="pixel-button" onClick={() => {
+            mobileTools.current.open = false;
+            dispatch('help');
+          }}>{icon('help','Подсказка Картошки')}</button>}
+        </div>
+      </details>
       <div className="resources pixel-window" aria-label="Ресурсы"><Hardware/>
-        <div className="resource" data-tutorial-highlight={(reading?.id === STOCK_LESSON.id || (teaching && beginner.target === 'mystery')) || undefined} aria-label={`Яблоки: ${state.apples}`}>{icon('apple', number.format(state.apples))}</div>
-        {state.trade.permit && <Tooltip label="Монеты" tap><div className="resource trade-resource receipt-anchor" tabIndex={0}>
-          {icon('coin', number.format(state.trade.coins))}
+        <div className="resource" data-tutorial-highlight={(reading?.id === STOCK_LESSON.id || (teaching && beginner.target === 'mystery')) || undefined} aria-label={`Яблоки: ${state.apples}`}>{icon('apple', hudAmount(state.apples))}</div>
+        {state.trade.permit && <Tooltip label="Монеты" detail={number.format(state.trade.coins)} tap><div className="resource trade-resource receipt-anchor" tabIndex={0}>
+          {icon('coin', hudAmount(state.trade.coins))}
           <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === 'coins')} className="hud-receipts"/>
         </div></Tooltip>}
-        {state.trade.berryKnown && <Tooltip label="Ягоды в доме" tap><div className="resource trade-berries" tabIndex={0}>{icon('berry', number.format(state.trade.berries))}</div></Tooltip>}
+        {state.trade.berryKnown && <Tooltip label="Ягоды в доме" detail={number.format(state.trade.berries)} tap><div className="resource trade-berries" tabIndex={0}>{icon('berry', hudAmount(state.trade.berries))}</div></Tooltip>}
         <div className="resource production" aria-label={`Яблок в секунду: ${decimal.format(productionRate(state))}`}>{icon('track', `${decimal.format(productionRate(state))}/с`)}</div>
         <Tooltip label="До следующего уровня" detail={`${state.xpProgress} из ${nextLevelXp(state.level)} опыта`} tap>
           <div className="resource level-resource receipt-anchor" tabIndex={0} aria-label={`Уровень ${state.level}. ${state.xp} ОП.`}>
-          {icon('xp', `${number.format(state.xp)} ОП`)}<span className="hud-level">Ур. {number.format(state.level)}</span>
+          {icon('xp', hudAmount(state.xp))}<span className="hud-points-unit">ОП</span><span className="hud-level">Ур. {number.format(state.level)}</span>
           <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === 'xp')} className="hud-receipts"/>
           </div>
         </Tooltip>

@@ -5,6 +5,7 @@ import { HOUSE, DEFAULT_STATS } from './orchard.js';
 import { movementPerks, perkEffect, PERKS, rollPerk, workerPerks } from './perks.js';
 import { hasResearch, researchSite } from './research.js';
 import { distance, followRoute } from './routes.js';
+import { workerSex } from './hedgehog-sex.js';
 
 const stats = Object.keys(DEFAULT_STATS);
 const bounded = value => Math.max(development.minStat, Math.min(development.maxStat, Math.round(value)));
@@ -51,6 +52,9 @@ const busy = (state, worker) => worker.expeditionId || worker.freight || state.j
   || state.industry.tractors.some(({trip}) => trip?.driverId === worker.id) || worker.industryCargo || worker.fuelCan || worker.powerCargo;
 const present = (state, id) => state.workers.find(worker => worker.id === id);
 const validSite = (state, id, kind) => researchSite(state,id)?.kind === kind;
+export const canParent = (state, worker) => Boolean(worker && !worker.train && !worker.pairing && !worker.retirePending && !busy(state,worker));
+export const pairingAt = (state, id) => state.pairingJobs?.find(job => job.siteId === id);
+export const pairingInProgress = (state, id) => pairingAt(state,id)?.until > state.time;
 export const developmentActions = {
   startTraining(state, { id, siteId, stat }) {
     const worker = present(state,id);
@@ -66,11 +70,12 @@ export const developmentActions = {
   },
   startPairing(state, { siteId, first, second }) {
     const a = present(state,first), b = present(state,second);
-    if (!validSite(state,siteId,'mating') || !a || !b || a === b || a.train || b.train || a.pairing || b.pairing || a.retirePending || b.retirePending
-      || busy(state,a) || busy(state,b) || state.workers.length + reservedHousing(state) >= housingCapacity(state)
-      || stockCount(state,'provisions') < development.pairingProvisions || state.pairingJobs?.some(job => job.siteId === siteId)) return false;
+    if (!validSite(state,siteId,'mating') || !canParent(state,a) || !canParent(state,b) || workerSex(a) === workerSex(b)
+      || state.workers.length + reservedHousing(state) >= housingCapacity(state)
+      || stockCount(state,'provisions') < development.pairingProvisions || pairingAt(state,siteId)) return false;
     adjustStock(state,'provisions',-development.pairingProvisions);
     const result = chooseOffspring(state,a,b);
+    result.sex = state.random >>> 31 ? 'male' : 'female';
     const job = { id:state.nextId++, siteId, first, second, result };
     (state.pairingJobs ??= []).push(job);
     a.pairing = job.id; b.pairing = job.id;
@@ -183,7 +188,7 @@ export function advanceDevelopment(state, seconds, plan, createWorker, applyAssi
     const child = createWorker();
     Object.assign(child,job.result,site && {x:site.x,y:site.y});
     child.stamina = maxStamina(child);
-    state.notice = { text:`В семейном домике появился ёжик: ${child.name}!`, symbol:'hedge', at:state.time, serial:state.nextId++ };
+    state.notice = { text:`В семейном отеле появился ёжик: ${child.name}!`, symbol:'hedge', at:state.time, serial:state.nextId++ };
     return false;
   });
 }

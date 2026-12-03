@@ -21,7 +21,9 @@ import { WorkshopRecipes } from './workshop-recipes.jsx';
 
 const number = new Intl.NumberFormat('ru-RU');
 const Money = ({ amount }) => <><Glyph name="coin"/> {number.format(amount)}</>;
-const Good = ({ item, qty }) => <span className="industry-good"><Glyph name={GOODS[item].icon}/> {GOODS[item].label} ×{qty}</span>;
+const Good = ({ item, qty }) => <span className="industry-good"><Glyph name={GOODS[item].icon}/>
+  <span>{GOODS[item].label}</span><span className="industry-good-qty">×{number.format(qty)}</span>
+</span>;
 
 function StationUpgrades({ site, state, send }) {
   return <div className="industry-buttons">
@@ -208,14 +210,22 @@ function GardenOverview({ state, onFocus }) {
   const map = useRef(null);
   const start = useRef(null);
   return <section className="pixel-window industry-panel garden-overview"><h3>Карта хозяйства</h3>
-    <div className="industry-buttons">
-      <button type="button" className="pixel-button mini" disabled={zoom === 1} onClick={() => setZoom(Math.max(1,zoom-.5))} aria-label="Отдалить сводку">−</button>
-      <button type="button" className="pixel-button mini" disabled={zoom === 4} onClick={() => setZoom(Math.min(4,zoom+.5))} aria-label="Приблизить сводку">+</button>
-      {links.length > 0 && <button type="button" className="pixel-button mini" aria-pressed={paths} onClick={() => showPaths(!paths)}><Glyph name="track"/> Маршруты ёжиков</button>}
-      {areas.power && <button type="button" className="pixel-button mini" aria-pressed={power} onClick={() => showPower(!power)}><Glyph name="speed"/> Схема питания</button>}
+    <div className="estate-map-toolbar">
+      <GameSelect label="Участки и постройки" value={area}
+        options={Object.entries(labels).filter(([key]) => areas[key]).map(([value,label]) =>
+          ({value,label:<><i className="zone-key" aria-hidden="true" style={{backgroundColor:zoneColors[value]}}/> {label}</>}))}
+        onChange={key => { setArea(key); if (zones[key][0]) setCenter(zones[key][0]); }}/>
+      <div className="estate-map-zoom">
+        <button type="button" className="pixel-button square" disabled={zoom === 1} onClick={() => setZoom(Math.max(1,zoom-.5))} aria-label="Отдалить сводку">−</button>
+        <button type="button" className="pixel-button square" disabled={zoom === 4} onClick={() => setZoom(Math.min(4,zoom+.5))} aria-label="Приблизить сводку">+</button>
+      </div>
     </div>
-    <svg ref={map} className="industry-minimap" viewBox={`${x} ${y} ${width} ${height}`} role="group" aria-label="Карта построек и участков"
-      onPointerDown={event => { start.current = {x:event.clientX,y:event.clientY,worldX:x + width/2,worldY:y+height/2}; event.currentTarget.setPointerCapture(event.pointerId); }}
+    <svg ref={map} className="industry-minimap" data-zoomed={zoom > 1} viewBox={`${x} ${y} ${width} ${height}`} role="group" aria-label="Карта построек и участков"
+      onPointerDown={event => {
+        if (zoom === 1) return;
+        start.current = {x:event.clientX,y:event.clientY,worldX:x + width/2,worldY:y+height/2};
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
       onPointerMove={event => {
         if (!start.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
         const bounds = map.current.getBoundingClientRect();
@@ -235,8 +245,11 @@ function GardenOverview({ state, onFocus }) {
       {Object.entries(zones).flatMap(([kind,points]) => points.map((site,index) => <circle key={kind+index} cx={site.x} cy={site.y} r={(kind === area ? 70 : 46)/Math.sqrt(zoom)}
         fill={zoneColors[kind]} opacity={kind === area ? 1 : .58} stroke="#30263b" strokeWidth={18/zoom}/>))}
     </svg>
-    <div className="industry-buttons">{Object.entries(labels).filter(([key]) => areas[key]).map(([key,label]) => <button className="pixel-button mini" key={key} type="button"
-      aria-pressed={area === key} onClick={() => { setArea(key); if (zones[key][0]) setCenter(zones[key][0]); }}><i className="zone-key" style={{backgroundColor:zoneColors[key]}}/>{label}</button>)}</div>
+    {(links.length > 0 || areas.power) && <details className="estate-map-layers">
+      <summary>Слои карты</summary>
+      {links.length > 0 && <label><input type="checkbox" checked={paths} onChange={event => showPaths(event.target.checked)}/> Маршруты ёжиков</label>}
+      {areas.power && <label><input type="checkbox" checked={power} onChange={event => showPower(event.target.checked)}/> Схема питания</label>}
+    </details>}
     <div className="industry-board">{zones[area].map((site,index) => <button key={site.id ?? index} className="pixel-button" type="button" onClick={() => onFocus(site)}>
       <span>{site.label}</span><small>{site.status}{site.workers ? ` · Ёжиков ${site.workers.length}` : ''}</small>
     </button>)}</div>
@@ -246,18 +259,24 @@ function GardenOverview({ state, onFocus }) {
 
 function Warehouse({ state, onFocus, dispatch }) {
   const [filter, setFilter] = useState('all');
+  const [includeEmpty, setIncludeEmpty] = useState(false);
   const discovered = discoveredGoods(state);
   const categories = Object.entries(categoryGoods).filter(([, [,items]]) => items.some(item => discovered.includes(item)));
   const current = categories.some(([key]) => key === filter) ? filter : 'all';
   const keys = categoryGoods[current][1].filter(item => discovered.includes(item));
+  const stock = keys.filter(item => includeEmpty || stockCount(state,item) > 0);
   const travelingSamples = state.scientist && Object.keys(SCIENTIST_GOODS).reduce((sum,key) => sum+scientistDeliveryStatus(state,key).traveling,0);
   const allSites = [...homesFor(state).map(home => ({ home, id:homeId(home), site:home, label:storageLabel(home) })),
     ...industryStations(state).filter(site => !isStockSite(site)).map(site => ({ site,id:site.id,label:`${BUILDINGS[site.kind].label} ${site.number}` })),
     ...researchSites(state).filter(site => site.kind === 'generator').map(site => ({site,id:site.id,label:stationLabel(site)}))];
   return <>
     <section className="pixel-window industry-panel warehouse-panel">
-      <h3>Запасы хозяйства</h3><GameSelect label="Категория" value={current} options={categories.map(([value, [label]]) => ({value,label}))} onChange={setFilter}/>
-      <div className="industry-stock">{keys.map(item => <Good key={item} item={item} qty={stockCount(state,item)}/>)}</div>
+      <h3>Запасы хозяйства</h3><div className="warehouse-filters">
+        <GameSelect label="Категория" value={current} options={categories.map(([value, [label]]) => ({value,label}))} onChange={setFilter}/>
+        <label><input type="checkbox" checked={includeEmpty} onChange={event => setIncludeEmpty(event.target.checked)}/> Показать нулевые запасы</label>
+      </div>
+      {stock.length > 0 ? <div className="industry-stock">{stock.map(item => <Good key={item} item={item} qty={stockCount(state,item)}/>)}</div>
+        : <p>В этой категории запасов пока нет.</p>}
       {state.industry.unlocked && <div className="industry-buttons">{INDUSTRY_BALANCE.jarPurchaseSizes.map(amount => <button key={amount} type="button" className="pixel-button"
         disabled={state.trade.coins < JAR_PRICE * amount} onClick={() => dispatch('buyJars',{amount})}>Банки ×{amount} · <Money amount={amount * JAR_PRICE}/></button>)}
         {discovered.includes('provisions') && <button type="button" className="pixel-button" disabled={!stockCount(state,'provisions') || !state.workers.some(worker => worker.sleepUntil === null && worker.stamina < INDUSTRY_BALANCE.provisions.tiredThreshold)}
@@ -298,33 +317,39 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
   const industryOpen = state.industry.unlocked;
   const canManageSites = industryOpen || state.industry.houses.length > 0;
   const activeTab = tab === 'stations' && !canManageSites ? 'board' : tab;
-  const tabs = [['build', 'Строительство'], ...(canManageSites ? [['stations', industryOpen ? 'Станции' : 'Дома']] : []),
-    ['board', 'Сводка'], ['stock', 'Склад']];
+  const tabs = [['board','Сводка','map'], ['build','Строительство','work','Стройка'],
+    ...(canManageSites ? [['stations',industryOpen ? 'Станции' : 'Дома','house']] : []), ['stock','Склад','crate']];
   useEffect(() => {
     const node = dialog.current;
     node.showModal();
     return () => { if (node.open) node.close(); };
   }, []);
   useEffect(() => {
-    if (!initialSite) return;
+    if (activeTab !== 'stations' || !expanded) return;
     dialog.current.querySelector('[data-open="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [initialSite]);
+  }, [activeTab,expanded]);
   return <dialog ref={dialog} className="game-screen industry-screen" style={{'--estate-backdrop': `url("${landscape}")`}} aria-labelledby="industry-title"
     onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className="screen-header market-header">
-      <h2 id="industry-title"><Glyph name="table"/> Хозяйство</h2>
-      <p><Money amount={state.trade.coins}/></p>
-      <button type="button" className="pixel-button" onClick={onClose}><Glyph name="back"/> Карта</button>
-    </header>
-    <div className="industry-body">
+    <div className="industry-navigation">
+      <header className="screen-header market-header">
+        <h2 id="industry-title"><Glyph name="table"/> Хозяйство</h2>
+        <p><Money amount={state.trade.coins}/></p>
+        <button type="button" className="pixel-button" onClick={onClose}><Glyph name="back"/> Карта</button>
+      </header>
       <nav className="industry-tabs" aria-label="Раздел хозяйства">
-        {tabs.map(([id, label]) =>
-          <button className="pixel-button" type="button" key={id} aria-pressed={activeTab === id} onClick={() => setTab(id)}>{label}</button>)}
+        {tabs.map(([id,label,icon,short]) =>
+          <button className="pixel-button" type="button" key={id} aria-label={label} aria-pressed={activeTab === id}
+            onClick={() => { setTab(id); dialog.current.scrollTop = 0; }}>
+            <Glyph name={icon}/>
+            {short ? <><span className="industry-tab-label">{label}</span><span className="industry-tab-short">{short}</span></> : label}
+          </button>)}
       </nav>
+    </div>
+    <div className="industry-body">
       {activeTab === 'build' && <>
         {state.industry.unlocked && !state.industry.firstWorkshopDelivery && <section className="pixel-window industry-panel">
           <h3>Первая партия</h3>
-          <ol>
+          <ol className="industry-first-batch">
             <li>{state.industry.workshops.length ? 'Мастерская построена' : 'Поставь мастерскую рядом с домом или дорогой'}.</li>
             <li>{state.industry.firstManualBatch ? 'Ручная партия запущена' : 'Выбери яблочные дольки и приготовь первую партию вручную'}.</li>
             <li>Отнеси готовый товар в дом{state.industry.tractors.length > 0 && ' или доставь его трактором в лавку'}. В лавках появятся новые заказы.</li>
@@ -335,8 +360,8 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
           <h3>Расширить хозяйство</h3><p>Потрать накопленные монеты, чтобы открыть новые возможности.</p>
           <button type="button" className="pixel-button" disabled={state.trade.coins < PRODUCTION_PRICE} onClick={() => dispatch('unlockProduction')}>Открыть · <Money amount={PRODUCTION_PRICE}/></button>
         </section>}
-        <div className="industry-grid">
-          {Object.entries(BUILDINGS).filter(([kind]) => state.industry.unlocked || kind === 'house').map(([kind, data]) => <section key={kind} className="pixel-window industry-panel">
+        <div className="industry-grid industry-build-list">
+          {Object.entries(BUILDINGS).filter(([kind]) => state.industry.unlocked || kind === 'house').map(([kind, data]) => <section key={kind} className="pixel-window industry-panel industry-build-card">
             <div className="industry-art"><IndustryArt site={{kind}}/></div>
             <h3>{data.label}</h3>
             <p>{{ workshop: 'Готовит продукты из доставленных ингредиентов.', mine: 'Северные горы. Запасы угля не иссякают.', tractor: 'Доставляет грузы. Нужны водитель и топливо.', house: `+${extraHouseCapacity(state)} мест для ёжиков и собственное хранилище.`, warehouse: 'Дополнительное место приёма и хранения грузов.' }[kind]}</p>
@@ -367,7 +392,7 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
               <button className="pixel-button" type="button" aria-expanded={expanded === site.id} onClick={() => setExpanded(expanded === site.id ? null : site.id)}><Glyph name={BUILDINGS[site.kind].icon}/> {label} {site.number}</button>
               <small>{site.kind === 'house' ? `+${extraHouseCapacity(state)} мест` : site.kind === 'warehouse' ? 'Хранилище грузов' : site.automatic === false ? 'На паузе'
                 : staff.map(worker => worker.name).join(', ') || (site.level === 3 || site.riverMill ? 'Автоматизация' : 'Нужен ёжик')}</small>
-              <button className="pixel-button mini square" type="button" aria-label={`Показать на карте: ${label} ${site.number}`} onClick={() => onFocus(site)}><Glyph name="map"/></button>
+              <button className="pixel-button mini square industry-station-map" type="button" aria-label={`Показать на карте: ${label} ${site.number}`} onClick={() => onFocus(site)}><Glyph name="map"/></button>
               <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === site.id)} className="panel-receipts"/>
             </div>
             {expanded === site.id && <div className="industry-details">
@@ -385,7 +410,9 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
               {isStockSite(site) && <><p>Запасы хранятся здесь. Другие станции получают их доставкой.</p>
                 <div className="industry-stock">{Object.entries(site.stock ?? {}).filter(([, qty]) => qty > 0).map(([item, qty]) => <Good key={item} item={item} qty={qty}/>)}</div>
                 {site.kind === 'warehouse' && <WarehouseUpgrades state={state} site={site} dispatch={dispatch}/>}</>}
-              {industryOpen && <FreightControl id={site.id} state={state} dispatch={dispatch}/>}
+              {industryOpen && <details className="industry-freight"><summary>Перевозки{state.industry.paused[site.id] ? ' · пауза' : ''}</summary>
+                <FreightControl id={site.id} state={state} dispatch={dispatch}/>
+              </details>}
             </div>}
           </section>;
         })}

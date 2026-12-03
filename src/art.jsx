@@ -131,39 +131,73 @@ export function Glyph({ name, className = '' }) {
   return <svg viewBox="0 0 8 8" className={`glyph ${className}`} aria-hidden="true"><Pixels paths={glyphPaths[name]} palette={glyphPalette}/></svg>;
 }
 
-const hedgeRows = [
-  '............................',
-  '............................',
-  '............................',
-  '..........O...O.............',
-  '.......O.OQO.OQO.O..........',
-  '......OQOQQQOQQQOQO.........',
-  '....OOQQqQQQqQQQqQQO........',
-  '...OQQqQQqQQQQqQOQQQO.......',
-  '..OQQQQQQQqQQQQOQqqQO.......',
-  '.OQQqQQQQQQQQqQOOQOOsO......',
-  '.OQQQQQqQQQqQQQOQQOssSO.....',
-  '.OQQQqQQQQQQQQOOOOSSSSSO....',
-  '.OQQQQQQqQQQQOOOSSSSEsSSO...',
-  '..OQQQQQQQQOOOOOSSSSEsSSOO..',
-  '..OOQQQQQOOOOOSSSSSSSSSSSOO.',
-  '....OOOOOOSSSSSSSSSSSSSSSPO.',
-  '.....OSSSsSSSSssSSSSSSsPOO..',
-  '......OsssssssssssssssOO....',
-  '.......OOOOsOOOOOOsOOOO.....',
-  '.........OOO.....OOO........',
-];
-const restingHedge = pixelPaths(hedgeRows);
-const sleepingHedge = pixelPaths(hedgeRows.map((row, y) => [...row].map((color, x) => {
-  if (y === 13 && x >= 18 && x <= 21 && 'SEs'.includes(color)) return 'E';
-  return color === 'E' ? 'S' : color;
-}).join('')));
-const hatchHedge = pixelPaths(hedgeRows.map((row, y) => {
-  if (y < 4 || y > 10) return row;
-  return [...row].map((color, x) => color === 'Q' && (x + y * 2) % 6 === 1 ? 'q' : color).join('');
-}));
+// Design 8, traced onto the 28 × 22 game grid. Both silhouettes share the
+// eye, muzzle and paw positions used by the existing poses.
+const hedgeRows = {
+  female: [
+    '............................',
+    '............................',
+    '...............OO...........',
+    '.........OO...OQQOO.........',
+    '.....OO..OQQO.OqqQOO........',
+    '.....OQQOOqQQOOQHqQOO.......',
+    '..OOOOHqQQQqqDDQQqqQOO......',
+    '..OQQDDqqQQQHqDDQQHqDDO.....',
+    '.OOHqQDDHqqDDqqQDDqqDDO.....',
+    '.OQQqqQDDQqqDDHqqDDQDSSO....',
+    '.OqqQDHqDDQqqDDHqqDQSsSO....',
+    'OQQHqDQqqQDDHqDDDqqSsSSSO...',
+    'OQQDqqDDHqQDDqqDDQSSSSESO...',
+    '.OqqQDHqDqqQDDHqDSSSSSESSO..',
+    '.OQDqqDqqDqqDDDSSSSsSSSSSSO.',
+    '..OQDDqqDDqDDSSSSSSSSSSSSSSO',
+    '...OODDDDDDDSSSssSSSSSSSSSPO',
+    '....OOOsssSSSSSSSSSSSSsssSO.',
+    '.....OOsssssssssssssssssO...',
+    '.......OOOsssssssssOOO......',
+    '........OOOO.....OOOO.......',
+    '............................',
+  ],
+  male: [
+    '............................',
+    '............................',
+    '.............OOO............',
+    '........OO...OQQO.OO........',
+    '....OO..OQQO.OqQQOOQO.......',
+    '....OQQOOqQQOOqqHQOqOO......',
+    '..OOOqHQQQqqDDQqqDDqqO......',
+    '..OQQDqqQQQqHQDDqqQQqDO.....',
+    '.OOHqQDDHqqDDqqQDDqqDDO.....',
+    '.OQQqqQDDQqqDDHqqDDQDDOO....',
+    '.OqqQDHqDDQqqDDqqqDQQDSO....',
+    'OQQHqDQqqQDDHqDDDqqDsDDSO...',
+    'OQQDqqDDHqQDDqqDDQQSSSESO...',
+    '.OqqQDHqDqqQDDqqDDSSSSESSO..',
+    '.OQDqqDqqDqqDDDDSSSsSSSSSSO.',
+    '..OQDDqqDDqDDDSSSSSSSSSSSSSO',
+    '...OODDDDDDDSSSssSSSSSSSSSPO',
+    '....OOOsssSSSSSSSSSSSSsssSO.',
+    '.....OOsssssssssssssssssO...',
+    '.......OOOsssssssssOOO......',
+    '........OOOO.....OOOO.......',
+    '............................',
+  ],
+};
+const hedgeForms = Object.fromEntries(Object.entries(hedgeRows).map(([sex,rows]) => [sex,{
+  resting:pixelPaths(rows),
+  sleeping:pixelPaths(rows.map((row,y) => y === 13 ? row.replace('SE','EE') : row.replace('E','S'))),
+  hatched:pixelPaths(rows.map((row,y) => [...row].map((color,x) =>
+    color === 'Q' && y >= 5 && y <= 13 && (x+y*2)%7 === 0 ? 'q' : color).join(''))),
+}]));
 const quillColors = [
-  ['#341e21','#713b31','#9a5b42'], ['#382522','#83543b','#ad774f'], ['#382731','#745057','#976b68'], ['#312621','#655044','#907662'], ['#452520','#95503d','#c18157'], ['#241f3c','#68508c','#a487c6'], ['#1b3436','#407a74','#75aa87'], ['#402d38','#9c7e83','#d3b5a9'],
+  ['#2e1d20','#4d2a24','#763c25','#af672f','#e3a451'],
+  ['#372520','#533624','#805132','#ad7546','#e4b66c'],
+  ['#39252e','#563740','#7e4c55','#a96d68','#d9a189'],
+  ['#302721','#49372c','#6b503d','#95704e','#c5a475'],
+  ['#40251d','#632e22','#974832','#c8794a','#f0af62'],
+  ['#2c233e','#453350','#695180','#9c76b2','#c9a9d8'],
+  ['#1d3434','#2e4c44','#486d57','#73a171','#add594'],
+  ['#402d37','#624d53','#8f747b','#bd9793','#e5c4aa'],
 ];
 const skinColors = [
   ['#ecc49a','#c58d65','#f3ae94'], ['#e2b187','#ad7853','#eaa087'], ['#f3d1ac','#ca9d76','#f0a48f'], ['#bb8c6b','#90624a','#d68a72'], ['#f3c39c','#c48663','#ea8e7d'], ['#e8e0ba','#b8b18d','#f4aaad'], ['#e5a1b4','#af6986','#f4c692'], ['#b9cec4','#80a194','#e8a4a0'],
@@ -176,11 +210,12 @@ const hats = {
 const hatPaths = Object.fromEntries(Object.entries(hats).map(([id, rows]) => [id, pixelPaths(rows)]));
 
 export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping = false, speaking = false, eyesClosed = false, className = '' }) {
-  const [O, Q, q] = quillColors[hedge.quills] ?? quillColors[0];
+  const [O, D, Q, q, H] = quillColors[hedge.quills] ?? quillColors[0];
   const [S, s, P] = skinColors[hedge.skin] ?? skinColors[0];
-  const color = { O, Q, q, S, s, P, E: '#211820' };
+  const color = { O, D, Q, q, H, S, s, P, E: '#211820' };
   const pose = sleeping ? 'sleeping' : walking ? 'walking' : '';
-  const pixels = sleeping || eyesClosed ? sleepingHedge : hedge.pose === 1 ? hatchHedge : restingHedge;
+  const form = hedge.sex === 'female' ? hedgeForms.female : hedgeForms.male;
+  const pixels = sleeping || eyesClosed ? form.sleeping : hedge.pose === 1 ? form.hatched : form.resting;
   return <svg viewBox="0 0 28 22" className={`hedge-sprite ${pose} ${className}`} aria-hidden="true">
     <g transform={hedge.left ? 'translate(28 0) scale(-1 1)' : undefined}>
       <g transform={sleeping ? 'translate(0 5) scale(1 .75)' : undefined}>

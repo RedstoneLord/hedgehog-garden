@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.2 — Bright Ideas
+
+- Adopted hedgehog design 8, with stepped quills, gold highlights, and distinct male and female silhouettes. The sprites carry existing hedgehogs' colors and hats across the map, profiles, and menus.
+
+See the [0.9.2 release notes](versions/0.9.2/RELEASE.md).
+
+## 0.9.1.1 — Bright Ideas
+
+- Research shows the minimum time separately and reports any missing research points, coins, or materials before offering to finish the project.
+- Hedgehog profiles, recruit previews, and the family hotel use blue ♂ and pink ♀ pixel icons. New families require one of each. The hotel bounces and releases hearts once both have arrived.
+- Mobile map controls use one bottom navigation row and a top actions menu. Research construction and built stations group laboratories, power equipment, irrigation, and other buildings separately.
+- The mobile estate menu has pinned tabs, compact build cards, and grouped map and freight controls. The hedgehog overview shows perks as small square icons alongside each portrait.
+
+See the [0.9.1.1 release notes](versions/0.9.1.1/RELEASE.md).
+
 ## 0.9.1 — Bright Ideas
 
 - Added three independent save slots beside the original garden. Choose a garden in the main menu. Each slot autosaves separately, and the game remembers the selected garden.

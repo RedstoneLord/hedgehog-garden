@@ -16,6 +16,7 @@ import { PerkIcon } from './perk-art.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { BerryBushArt, MarketStallArt } from './trade-art.jsx';
 import { stallById } from './trade.js';
+import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 
 const marketJob = role => role === 'restock' || role === 'vendor';
 const freeRoaming = role => role === 'scout' || role === 'forage';
@@ -53,7 +54,7 @@ export function HedgeProfileHeader({ worker, onRename, onClose }) {
 
   return <div className="window-title profile-title">
     {draft === null ? <>
-      <h2>{worker.name}</h2>
+      <h2>{worker.name} <HedgehogSexIcon worker={worker}/></h2>
       <Tooltip label="Изменить имя"><button ref={editButton} type="button" className="pixel-button mini square"
         aria-label="Изменить имя" onClick={() => edit(worker.name)}><Glyph name="edit"/></button></Tooltip>
     </> : <form className="profile-rename" onSubmit={save} onKeyDown={event => {

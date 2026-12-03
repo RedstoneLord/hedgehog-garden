@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { act, advance, importGame, newGame, rerollPrice, workerWorkplace } from '../src/game.js';
 import { adjustStock, recipeUnlocked, stockCount } from '../src/industry.js';
 import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, SCIENTIST_TARGET, scientistDeliveryStatus, scientistReady, scientistStall } from '../src/commission.js';
-import { advanceResearch, powerNetworks, researchActions, researchBuildSite, researchCooldown, researchProgress, researchQuote } from '../src/research.js';
+import { advanceResearch, powerNetworks, researchActions, researchBlocked, researchBuildSite, researchCooldown, researchProgress, researchQuote, researchRemaining } from '../src/research.js';
 import { COAL_SITES, EXPEDITION_CROPS, GOODS, INDUSTRY_BALANCE, LANDMARKS, MINERAL_SUPPLY, POWER_BALANCE, PROJECTS, RECIPES, RESEARCH_REWARDS } from '../src/config.js';
 import { makeResearchChallenge } from '../src/research-challenges.js';
 import { RETIRE_WINDOW } from '../src/development.js';
@@ -374,6 +374,36 @@ test('an operating lab and manual puzzle earn independently during an 80% browno
   assert.equal(researchProgress(state,'irrigation').points,earned+1);
 });
 
+test('two labs advance points while the project still tracks time and supplies separately', () => {
+  let state = act(withResearch(),'recruit');
+  const key = 'irrigation';
+  const quote = researchQuote(key);
+  const generator = {id:'research:1',kind:'generator',x:1150,y:1250,fuel:'coal',stock:{coal:30}};
+  const labs = state.workers.map((worker,index) => ({id:`research:${index+2}`,kind:'lab',x:1220 + 40*index,y:1250}));
+  state.research = {projects:['electricity'],sites:[generator,...labs]};
+  labs.forEach((lab,index) => {
+    state = act(state,'assignWorkplace',{id:state.workers[index].id,place:lab.id});
+    Object.assign(state.workers[index],{x:lab.x,y:lab.y,perks:[]});
+  });
+  state = act(state,'selectResearchProject',{key});
+  state = advance(state,quote.time - 1000);
+  assert.deepEqual(state.research.sites.slice(1).map(lab => lab.power),[1,1]);
+  assert.equal(researchRemaining(state,key).time,1000);
+  assert.ok(researchProgress(state,key).points > 0);
+
+  state = advance(state,1000);
+  assert.equal(researchRemaining(state,key).time,0);
+  assert.ok(researchRemaining(state,key).points > 0);
+  assert.equal(researchBlocked(state,key),true);
+
+  state.research.progress[key].points = quote.points;
+  assert.equal(researchRemaining(state,key).materials,true);
+  assert.equal(researchBlocked(state,key),true);
+  for (const [item,qty] of Object.entries(quote.materials)) adjustStock(state,item,qty);
+  assert.deepEqual(researchRemaining(state,key),{points:0,time:0,coins:false,materials:false});
+  assert.equal(researchBlocked(state,key),false);
+});
+
 test('offspring are rolled once, reserve housing, and retain valid stats and perks after a reload', () => {
   let state = act(withResearch(),'recruit');
   const site = {id:'research:1',kind:'mating',x:1160,y:1250};
@@ -381,6 +411,10 @@ test('offspring are rolled once, reserve housing, and retain valid stats and per
   for (const worker of state.workers) Object.assign(worker,{x:site.x,y:site.y});
   adjustStock(state,'provisions',10);
   const [first,second] = state.workers.map(worker => worker.id);
+  state.workers.forEach(worker => { worker.sex = 'male'; });
+  assert.equal(act(state,'startPairing',{siteId:site.id,first,second}),state);
+  assert.equal(stockCount(state,'provisions'),10);
+  state.workers[1].sex = 'female';
   state = act(state,'startPairing',{siteId:site.id,first,second});
   assert.equal(state.pairingJobs.length,1);
   const expected = state.pairingJobs[0].result;
@@ -390,7 +424,26 @@ test('offspring are rolled once, reserve housing, and retain valid stats and per
   assert.ok(child);
   assert.deepEqual(child.stats,expected.stats);
   assert.deepEqual(workerPerks(child),expected.perks);
+  assert.ok(['male','female'].includes(expected.sex));
+  assert.equal(child.sex,expected.sex);
   assert.ok(Object.values(child.stats).every(value => value >= 1 && value <= 20));
+});
+
+test('legacy hedgehogs keep a stable sex after migrating, and old bookings still finish', () => {
+  let state = act(withResearch(),'recruit');
+  const site = {id:'research:1',kind:'mating',x:1160,y:1250};
+  state.research = {rp:0,projects:['irrigation','training','mating'],sites:[site]};
+  Object.assign(state.workers[0],{x:site.x,y:site.y,sex:'male'});
+  Object.assign(state.workers[1],{x:site.x,y:site.y,sex:'female'});
+  adjustStock(state,'provisions',10);
+  const [first,second] = state.workers.map(worker => worker.id);
+  state = advance(act(state,'startPairing',{siteId:site.id,first,second}),85);
+  for (const worker of state.workers) delete worker.sex;
+  delete state.pairingJobs[0].result.sex;
+  const reloaded = roundtrip(state);
+  assert.deepEqual(reloaded.workers.map(worker => worker.sex),roundtrip(reloaded).workers.map(worker => worker.sex));
+  assert.equal(reloaded.random,state.random);
+  assert.equal(advance(reloaded,90_001).workers.length,3);
 });
 
 test('a fourth earned Unique can replace an existing perk and is not awarded again', () => {

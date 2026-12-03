@@ -64,12 +64,21 @@ export const researchQuote = key => projectCosts[key];
 export const researchProgress = (state, key) => state.research?.progress?.[key] ?? { points:0, time:0 };
 export const researchCooldown = state => Math.max(0, (state.research?.manualReadyAt ?? 0) - state.time);
 
-export function researchBlocked(state, key) {
-  if (!researchAvailable(state,key)) return true;
+export function researchRemaining(state, key) {
   const quote = researchQuote(key);
   const progress = researchProgress(state,key);
-  return progress.points < quote.points || progress.time < quote.time
-    || state.trade.coins < quote.coins || Object.entries(quote.materials).some(([item, qty]) => stockCount(state,item) < qty);
+  return {
+    points: Math.max(0,quote.points - progress.points),
+    time: Math.max(0,quote.time - progress.time),
+    coins: state.trade.coins < quote.coins,
+    materials: Object.entries(quote.materials).some(([item,qty]) => stockCount(state,item) < qty),
+  };
+}
+
+export function researchBlocked(state, key) {
+  if (!researchAvailable(state,key)) return true;
+  const {points,time,coins,materials} = researchRemaining(state,key);
+  return Boolean(points || time || coins || materials);
 }
 
 export function migrateResearch(state) {

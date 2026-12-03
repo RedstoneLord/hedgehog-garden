@@ -4,6 +4,7 @@ import { PERK_WEIGHT_TOTAL, ORCHARD_BALANCE as orchardBalance, RECRUITMENT, STAR
   COMMON_HEDGEHOG_NAMES as commonNames, RARE_HEDGEHOG_NAMES as rareNames, HEDGE_NAME_LIMIT } from './config.js';
 import { recordEstateWalks, restoreEstateWalks } from './estate-map.js';
 import { advanceDialogue } from './hedge-dialogue.js';
+import { workerSex } from './hedgehog-sex.js';
 import { advanceDevelopment, developmentActions, expireLodge, reservedHousing } from './development.js';
 import { advanceScientist, scientistActions, validScientist } from './commission.js';
 import { advanceResearch, decorationBonus, hasResearch, loungeNear, migrateResearch, poweredNear, researchActions, researchWorkplaces, validResearch } from './research.js';
@@ -232,6 +233,7 @@ function generateWorker(state, orchard = state.orchards[0]) {
     trips: 0, orchardId: orchard.id, workRole: 'auto', sleepUntil: null,
     stats: Object.fromEntries(Object.keys(DEFAULT_STATS).map(id => [id, RECRUITMENT.statBase + Math.floor(random(state) * RECRUITMENT.statRollSize) + Math.floor(random(state) * RECRUITMENT.statRollSize)])),
   };
+  worker.sex = state.random >>> 31 ? 'male' : 'female';
   worker.stamina = staminaLimit(state, worker);
   state.workers.push(worker);
   return worker;
@@ -814,7 +816,7 @@ export function workerActivity(state, worker) {
     ? 'Собирается в экспедицию' : 'В экспедиции';
   if (worker.retirePending) return 'Завершает работу перед отдыхом';
   if (worker.train) return 'На тренировке';
-  if (worker.pairing) return 'В семейном домике';
+  if (worker.pairing) return 'В семейном отеле';
   if (worker.pendingAssignment) return 'Заканчивает работу перед переводом';
   if (worker.stayAt) return 'Ждёт нового назначения';
   if (worker.sleepUntil !== null) return 'Спит';
@@ -1375,6 +1377,7 @@ function readGame(raw, legacy) {
       migrateExpeditions(state);
       const workshopsById = new Set(state.industry.workshops.map(shop => shop.id));
       for (const worker of [...state.workers,state.recruitOffer,...(state.lodge?.waiting ?? []).map(entry => entry.worker)].filter(Boolean)) {
+        worker.sex = workerSex(worker);
         if (worker.workRole === 'buyer') {
           worker.workRole = workshopsById.has(worker.siteId) ? 'porter' : 'auto';
           if (worker.workRole === 'auto') worker.siteId = null;

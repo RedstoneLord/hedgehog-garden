@@ -27,16 +27,20 @@ function Statue() {
 const buildings = { battery:Battery, statue:Statue };
 const bitmaps = import.meta.glob('./research-sprites/*.{png,webp}', { eager:true, query:'?inline', import:'default' });
 
-export function ResearchStationArt({ kind, active = false, icon = false }) {
+export function ResearchStationArt({ kind, active = false, icon = false, pairing = false }) {
   const className = icon ? 'project-sprite' : 'research-building-art';
   const sprite = bitmaps[`./research-sprites/${kind}.png`];
   if (sprite) {
     const powered = active && bitmaps[`./research-sprites/${kind}-on.png`];
     const animated = active && !icon && bitmaps[`./research-sprites/${kind}-on.webp`];
-    return <picture className={className} data-kind={kind} data-active={active} aria-hidden="true">
+    const picture = <picture className={pairing ? 'pairing-building' : className} data-kind={kind} data-active={active} aria-hidden="true">
       {animated && <source media="(prefers-reduced-motion: no-preference)" type="image/webp" srcSet={animated}/>}
       <img src={powered || sprite} alt="" width="48" height="39" draggable={false}/>
     </picture>;
+    if (!pairing) return picture;
+    return <span className={`${className} pairing-scene`} data-kind={kind} aria-hidden="true">{picture}
+      <span className="picnic-hearts pairing-hearts"><i/><i/><i/></span>
+    </span>;
   }
 
   const Building = buildings[kind];

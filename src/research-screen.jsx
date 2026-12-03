@@ -9,10 +9,12 @@ import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliveryStatus, scientistDemand, scientistReady } from './commission.js';
-import { trainingCost } from './development.js';
+import { canParent, pairingAt, pairingInProgress, reservedHousing, trainingCost } from './development.js';
+import { workerSex } from './hedgehog-sex.js';
+import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 import { discoveredGoods, GOODS, RECIPES, stockCount, housingCapacity } from './industry.js';
 import { STAT_INFO } from './orchard.js';
-import { chargeCapacity, fuelCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchAvailable, researchBlocked, researchCooldown, researchProgress, researchQuote, researchSite, researchSites, stationLabel } from './research.js';
+import { chargeCapacity, fuelCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchAvailable, researchBlocked, researchCooldown, researchProgress, researchQuote, researchRemaining, researchSite, researchSites, stationLabel } from './research.js';
 import { perkDescription, PERKS, workerPerks } from './perks.js';
 import { availablePerkJobs } from './job-advice.jsx';
 import { workplaces } from './game.js';
@@ -66,12 +68,16 @@ const formatDuration = ms => {
 function ProjectProgress({ state, project }) {
   const quote = researchQuote(project);
   const progress = researchProgress(state,project);
-  const remaining = Math.max(0,quote.time - progress.time);
+  const remaining = researchRemaining(state,project);
+  const missing = [remaining.coins && 'монеты',remaining.materials && 'материалы'].filter(Boolean).join(' и ');
+  const status = remaining.points > 0 ? `Осталось набрать ${format(Math.ceil(remaining.points))} ОИ.`
+    : missing ? `Нужны ${missing}.` : researchAvailable(state,project) && 'Можно завершить проект.';
   return <div className="project-progress">
     <div><span>Работа над проектом</span><strong>{format(Math.floor(progress.points))} / {format(quote.points)} ОИ</strong></div>
     <progress aria-label="Очки проекта" value={progress.points} max={quote.points}/>
-    <div><span>Время исследования</span><strong>{remaining ? `Ещё ${formatDuration(remaining)}` : 'Готово'}</strong></div>
-    <progress aria-label="Время исследования" value={progress.time} max={quote.time}/>
+    <div><span>Минимальное время</span><strong>{remaining.time ? `Ещё ${formatDuration(remaining.time)}` : 'Прошло'}</strong></div>
+    <progress className="research-time-progress" aria-label="Минимальное время" value={progress.time} max={quote.time}/>
+    {!remaining.time && status && <p>{status}</p>}
   </div>;
 }
 
@@ -79,15 +85,18 @@ function ResearchCatalog({ state, projects, selected, select, inspect }) {
   const branch = PROJECTS[selected][1];
   const rows = projects.filter(([,data]) => data[1] === branch);
   const tiers = [...new Set(rows.map(([,data]) => data[2]))].sort((a,b) => a-b);
+  const branches = Object.entries(RESEARCH_BRANCHES).filter(([id]) => projects.some(([,data]) => data[1] === id));
+  function chooseBranch(id) {
+    if (branch === id) return;
+    const items = projects.filter(([,data]) => data[1] === id);
+    select(items.find(([key]) => !hasResearch(state,key))?.[0] ?? items[0][0]);
+  }
   return <section className="research-catalog" aria-label="Ветви исследований">
+    <div className="research-branch-picker"><GameSelect label="Ветвь исследований" value={branch}
+      options={options(branches)} onChange={chooseBranch}/></div>
     <div className="research-branches">
-      {Object.entries(RESEARCH_BRANCHES).map(([id,title]) => {
-        const projectsInBranch = projects.filter(([,data]) => data[1] === id);
-        return projectsInBranch.length > 0 && <button key={id} type="button" className="pixel-button"
-          data-branch={id} aria-pressed={id === branch} onClick={() => {
-            if (branch !== id) select(projectsInBranch.find(([key]) => !hasResearch(state,key))?.[0] ?? projectsInBranch[0][0]);
-          }}>{title}</button>;
-      })}
+      {branches.map(([id,title]) => <button key={id} type="button" className="pixel-button"
+        data-branch={id} aria-pressed={id === branch} onClick={() => chooseBranch(id)}>{title}</button>)}
     </div>
     {tiers.map(tier => <div className="research-tier" key={tier}>
       <h3>Этап {tier}</h3>
@@ -291,12 +300,28 @@ function StationActions({ state, site, dispatch }) {
   const [stat, setStat] = useState('speed');
   const worker = state.workers.find(worker => worker.id === workerId);
   const training = state.workers.find(worker => worker.train?.siteId === site.id);
-  const pairing = state.pairingJobs?.find(job => job.siteId === site.id);
   const busy = candidate => candidate.train || candidate.pairing || candidate.retirePending || state.jobs.some(job => job.workers.includes(candidate.id))
     || state.industry.workshops.some(site => site.batch?.workerId === candidate.id) || state.industry.tractors.some(({trip}) => trip?.driverId === candidate.id) || candidate.industryCargo || candidate.fuelCan || candidate.powerCargo;
   const workers = state.workers.map(candidate => ({value:candidate.id,label:candidate.name,disabled:site.kind !== 'wardrobe' && Boolean(busy(candidate))}));
   const send = (action, fields = {}) => dispatch(action,{id:site.id, ...fields});
   const quote = worker && trainingCost(state,worker,stat);
+  if (site.kind === 'mating') {
+    const pairing = pairingAt(state,site.id);
+    if (pairing) return <p>{pairing.until ? `Осталось ${formatDuration(Math.max(0,pairing.until - state.time))}` : 'Родители ещё в пути.'}</p>;
+    const parents = state.workers.map(item => ({value:item.id,label:item.name,sex:workerSex(item),disabled:!canParent(state,item)}));
+    const male = parents.filter(item => item.sex === 'male');
+    const female = parents.filter(item => item.sex === 'female');
+    const eligible = rows => rows.some(item => !item.disabled);
+    return <>
+      <GameSelect label={<HedgehogSexIcon sex="male"/>} value={workerId} options={male} disabled={!eligible(male)} onChange={setWorker}/>
+      <GameSelect label={<HedgehogSexIcon sex="female"/>} value={partner} options={female} disabled={!eligible(female)} onChange={setPartner}/>
+      {(!eligible(male) || !eligible(female)) && <p>Для пары нужны два свободных ёжика разного пола.</p>}
+      <button type="button" className="pixel-button"
+        disabled={!male.some(item => item.value === workerId && !item.disabled) || !female.some(item => item.value === partner && !item.disabled)
+          || state.workers.length + reservedHousing(state) >= housingCapacity(state) || stockCount(state,'provisions') < WORKER_DEVELOPMENT.pairingProvisions}
+        onClick={() => dispatch('startPairing',{siteId:site.id,first:workerId,second:partner})}>Заселить пару · {WORKER_DEVELOPMENT.pairingProvisions} пайков</button>
+    </>;
+  }
   if (site.kind === 'puzzle') return <ChallengeDesk state={state} dispatch={dispatch} stationId={site.id}/>;
   if (site.kind === 'generator') return <>
     <GameSelect label="Топливо" value={site.fuel} options={options(Object.keys(FUELS).filter(key => key !== 'biofuel' || hasResearch(state,key)).map(key => [key,GOODS[key].label]))}
@@ -314,22 +339,15 @@ function StationActions({ state, site, dispatch }) {
       disabled={state.trade.coins < stake} onClick={() => send('playChance',{stake})}><Glyph name="coin"/>{stake}</button>)}</div>
       {outcome?.id === site.id && <p role="status">{outcome.won ? 'Выигрыш +' : 'Проигрыш −'}{outcome.stake}</p>}</>;
   }
-  if (!['trainer','mating','wardrobe'].includes(site.kind)) return null;
+  if (!['trainer','wardrobe'].includes(site.kind)) return null;
   if (training && site.kind === 'trainer') return <p>{training.name} · {STAT_INFO[training.train.stat].label} · {training.train.until ? `${Math.max(0,Math.ceil((training.train.until - state.time)/1000))} сек.` : 'идёт на площадку'}</p>;
-  if (pairing && site.kind === 'mating') return <p>Домик занят. {pairing.until ? `Осталось ${Math.max(0,Math.ceil((pairing.until - state.time)/1000))} сек.` : 'Родители в пути.'}</p>;
   return <>
-    <GameSelect label={site.kind === 'mating' ? 'Первый родитель' : 'Ёжик'} value={workerId} options={workers} onChange={setWorker}/>
+    <GameSelect label="Ёжик" value={workerId} options={workers} onChange={setWorker}/>
     {site.kind === 'trainer' && <>
       <GameSelect label="Курс" value={stat} options={options(Object.entries(STAT_INFO).map(([key,data]) => [key,`${data.label}${worker ? ` · ${worker.stats[key]}` : ''}`]))} onChange={setStat}/>
       {quote && <p>{quote.available ? `${Math.ceil(quote.duration/1000)} сек.${quote.materials ? ` · ${quote.materials} пайков` : ''}` : 'Нужны сложные курсы или достигнут максимум.'}</p>}
       <button type="button" className="pixel-button" disabled={!quote?.available || busy(worker) || stockCount(state,'provisions') < quote.materials}
         onClick={() => dispatch('startTraining',{id:workerId,siteId:site.id,stat})}>Начать курс</button>
-    </>}
-    {site.kind === 'mating' && <>
-      <GameSelect label="Второй родитель" value={partner} options={workers.filter(item => item.value !== workerId)} onChange={setPartner}/>
-      <button type="button" className="pixel-button" disabled={!worker || !partner || partner === workerId || busy(worker) || workers.find(item => item.value === partner)?.disabled
-        || state.workers.length + (state.pairingJobs?.length ?? 0) >= housingCapacity(state) || stockCount(state,'provisions') < WORKER_DEVELOPMENT.pairingProvisions}
-        onClick={() => dispatch('startPairing',{siteId:site.id,first:workerId,second:partner})}>Подготовить домик · {WORKER_DEVELOPMENT.pairingProvisions} пайков</button>
     </>}
     {site.kind === 'wardrobe' && (worker?.wardrobe ? <div className="research-actions wardrobe-choices">
       {worker.wardrobe.map((look,index) => <button key={index} className="pixel-button" type="button" aria-label={`Выбрать образ ${index+1}`}
@@ -367,7 +385,7 @@ const buildingDescriptions = {
   turbine:`Мощность ${POWER_OUTPUT.turbine}. Для установки нужно открытое место за пределами леса.`,
   pump:state => `Поливает посевы в радиусе ${hasResearch(state,'wideSpray') ? POWER_BALANCE.widePumpRadius : POWER_BALANCE.pumpRadius} шагов.`,
   trainer:'Учит ёжиков по одному показателю за курс.',
-  mating:'В домике появляется потомство. Нужно свободное место в жилье.',
+  mating:'Засели пару ёжиков разного пола. Для малыша нужно свободное место в жилье.',
   wardrobe:'Предлагает три новых образа.',
   puzzle:'За решённые задачи выдаёт монеты.',
   chance:`Ставки в игровых монетах. Шанс выигрыша ${RESEARCH_REWARDS.chanceWinPercent}%.`,
@@ -380,8 +398,16 @@ const buildingDescriptions = {
   playset:'Украшение для зоны отдыха.',
 };
 
-const buildingCategory = key => ['generator','pole','battery','wheel','turbine','pump'].includes(key) ? 'grid'
-  : ['lab','trainer','mating','wardrobe'].includes(key) ? 'facilities' : 'decoration';
+const buildingGroups = [
+  ['lab','Лаборатории',['lab']],
+  ['grid','Электросеть',['generator','pole','battery','wheel','turbine']],
+  ['irrigation','Полив',['pump']],
+  ['workforce','Ёжики',['trainer','mating','wardrobe']],
+  ['leisure','Досуг',['puzzle','chance','playset']],
+  ['decoration','Украшения',['bench','gardenPath','gardenFence','flowers','sign','shelter','statue','lounge','lamp','square']],
+];
+const buildingCategory = kind => buildingGroups.find(([, , kinds]) => kinds.includes(kind))?.[0];
+const availableGroups = kinds => buildingGroups.filter(([, , members]) => members.some(kind => kinds.includes(kind)));
 
 export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild, onFocus }) {
   const dialog = useRef(null);
@@ -389,7 +415,8 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
   const [tab, setTab] = useState(initialSite ? 'stations' : 'tree');
   const [projectId, setSelected] = useState(state.research?.active ?? 'electricity');
   const [siteId, setSite] = useState(initialSite);
-  const [buildGroup, setBuildGroup] = useState('all');
+  const [buildGroup, setBuildGroup] = useState('lab');
+  const [stationGroup, setStationGroup] = useState(() => buildingCategory(researchSite(state,initialSite)?.kind) ?? 'lab');
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
@@ -397,14 +424,17 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
   },[]);
   const sites = researchSites(state);
   const active = state.research?.active;
-  const station = researchSite(state,siteId);
   const electricity = hasResearch(state,'electricity');
   const projects = visibleResearchProjects(state);
   const selected = projects.some(([id]) => id === projectId) ? projectId : projects[0]?.[0];
   const buildings = Object.entries(RESEARCH_BUILDINGS).filter(([,data]) => !data[3] || hasResearch(state,data[3]));
-  const groups = [['grid', electricity ? 'Питание и полив' : 'Полив'],['facilities','Рабочие постройки'],['decoration','Декор и досуг']]
-    .filter(([group]) => buildings.some(([key]) => buildingCategory(key) === group));
-  const category = groups.some(([group]) => group === buildGroup) ? buildGroup : 'all';
+  const groups = availableGroups(buildings.map(([kind]) => kind));
+  const stationGroups = availableGroups(sites.map(site => site.kind));
+  const currentStationGroup = stationGroups.some(([group]) => stationGroup === group) ? stationGroup : stationGroups[0]?.[0];
+  const stations = sites.filter(site => buildingCategory(site.kind) === currentStationGroup);
+  const station = stations.find(site => site.id === siteId) ?? stations[0];
+  const showPicker = stationGroups.length > 1 || stations.length > 1;
+  const categoryOptions = groups => options(groups.map(([group,label]) => [group,label]));
   const net = station && powerNetworks(state).find(net => net.nodes.includes(station) || net.consumers.includes(station));
   function inspectProject(key) {
     setSelected(key);
@@ -427,7 +457,7 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
       <nav className="research-tabs" aria-label="Разделы исследований">
         {[['tree','Проекты','tree'],['manual','Ручная работа','flask'],['build','Строительство','work'],
           ...(sites.length ? [['stations','Постройки','house']] : [])].map(([key,label,icon]) =>
-          <button className="pixel-button" type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}><Glyph name={icon}/>{label}</button>)}
+          <button className="pixel-button" type="button" key={key} aria-pressed={tab === key} onClick={() => key === 'tree' ? projectTab() : setTab(key)}><Glyph name={icon}/>{label}</button>)}
       </nav>
       {tab === 'tree' && (selected ? <div className="research-layout research-projects">
         <ResearchCatalog state={state} projects={projects} selected={selected} select={setSelected} inspect={inspectProject}/>
@@ -439,22 +469,24 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
       </div> : <p>Нет доступных проектов.</p>)}
       {tab === 'manual' && <ChallengeDesk state={state} dispatch={dispatch} onProjects={projectTab}/>}
       {tab === 'build' && <>
-        {groups.length > 1 && <GameSelect label="Категория построек" value={category} onChange={setBuildGroup} options={options([['all','Все'],...groups])}/>}
-        <div className="industry-grid">{buildings.filter(([key]) => category === 'all' || buildingCategory(key) === category).map(([key,[name,,price]]) =>
+        {groups.length > 1 && <GameSelect label="Категория построек" value={buildGroup} onChange={setBuildGroup} options={categoryOptions(groups)}/>}
+        <div className="industry-grid research-build-list">{buildings.filter(([kind]) => buildingCategory(kind) === buildGroup).map(([key,[name,,price]]) =>
           <section key={key} className="pixel-window research-card research-build-card"><ResearchStationArt kind={key}/><h3>{name}</h3>
             <p>{typeof buildingDescriptions[key] === 'function' ? buildingDescriptions[key](state) : buildingDescriptions[key]}</p>
 
             <button type="button" className="pixel-button" disabled={state.trade.coins < price} onClick={() => onBuild(key)}>Поставить · {format(price)} монет</button>
           </section>)}</div>
       </>}
-      {tab === 'stations' && <div className="research-layout">
-        <section className="pixel-window research-card">
-          <h3>Постройки</h3>
-          {sites.length ? <div className="research-station-list">{sites.map(site => <button key={site.id} type="button" className="pixel-button" aria-pressed={siteId === site.id}
-            onClick={() => setSite(site.id)}><Glyph name={RESEARCH_BUILDINGS[site.kind][1]}/>{stationLabel(site)}</button>)}</div> : <p>Построек пока нет.</p>}
-        </section>
+      {tab === 'stations' && <div className="research-layout research-stations" data-picker={showPicker}>
+        {showPicker && <section className="pixel-window research-card research-station-picker">
+          {stationGroups.length > 1 && <GameSelect label="Категория построек" value={currentStationGroup} options={categoryOptions(stationGroups)}
+            onChange={group => { setStationGroup(group); setSite(null); }}/>}
+          {stations.length > 1 && <GameSelect label="Постройка" value={station?.id} onChange={setSite}
+            options={stations.map((site,index) => ({value:site.id,label:`${stationLabel(site)} · ${index + 1}`}))}/>}
+        </section>}
         {station && <section className="pixel-window research-card" key={station.id}>
-          <ResearchStationArt kind={station.kind} active={station.power > 0}/>
+          <ResearchStationArt kind={station.kind} active={station.power > 0 || station.output > 0 || station.charge > 0}
+            pairing={station.kind === 'mating' && pairingInProgress(state,station.id)}/>
           <h3 className="receipt-anchor">{stationLabel(station)}
             <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === station.id)} className="panel-receipts"/>
           </h3>
