@@ -388,11 +388,17 @@ function pick(state, tree, amount) {
 const waitingForOldPickup = (state, orchard) => state.jobs.some(job => job.kind === 'delivery' && job.orchardId === orchard.id
   && (job.phase === 'toBasket' || job.phase === 'load') && job.cargo);
 
-function availableSpace(state, orchard, exclude) {
+function basketSpace(state, orchard) {
   if (waitingForOldPickup(state, orchard)) return 0;
+  return spaceForFruit(orchard);
+}
+
+function availableSpace(state, orchard) {
+  const space = basketSpace(state, orchard);
+  if (!space) return 0;
   // Picked fruit already on the way to the basket takes up space too.
-  const reserved = state.jobs.reduce((sum, job) => sum + (job !== exclude && job.kind === 'pick' && job.orchardId === orchard.id ? job.load : 0), 0);
-  return Math.max(0, spaceForFruit(orchard) - reserved);
+  const reserved = state.jobs.reduce((sum, job) => sum + (job.kind === 'pick' && job.orchardId === orchard.id ? job.load : 0), 0);
+  return Math.max(0, space - reserved);
 }
 
 function stage(state, orchard, variety, amount) {
@@ -656,6 +662,10 @@ const actions = {
     const next = hedgehogName(name);
     if (!worker || !next || next === worker.name) return false;
     worker.name = next;
+    for (const child of [...state.workers, ...(state.lodge?.waiting.map(entry => entry.worker) ?? [])]) {
+      const parent = child.parents?.find(parent => parent.id === id);
+      if (parent) parent.name = next;
+    }
     return true;
   },
   shopUpgrade(state, { id, orchardId = START_ORCHARD }) {
@@ -811,6 +821,7 @@ function harvestActivity(state, job) {
   const crops = new Set(extras.map(([variety]) => (harvestLabels[variety] ?? unknownHarvest).crop));
   if (job.load > extras.reduce((total, [, count]) => total + count, 0)) crops.add(harvest.crop);
   const cargo = crops.size > 1 ? 'смешанный урожай' : [...crops][0] ?? harvest.crop;
+  if (job.waitingForBasket) return `Ждёт места в корзине · ${cargo}`;
   return `Несёт ${cargo} в корзину`;
 }
 
@@ -859,6 +870,16 @@ function walkGroup(state, workers, job, target, seconds) {
   }).every(Boolean);
 }
 
+function canPickAhead(state, orchard, pickers) {
+  if (pickers.every(worker => worker.workRole !== 'auto')) return true;
+  // Keep a courier available when a flexible worker queues a harvest.
+  const gathering = new Set(state.jobs.filter(job => job.kind === 'pick').flatMap(job => job.workers));
+  for (const worker of pickers) gathering.add(worker.id);
+  return state.workers.some(worker => worker.orchardId === orchard.id && ['auto','haul'].includes(worker.workRole)
+    && !gathering.has(worker.id) && !worker.train && !worker.pairing && !worker.stayAt && !worker.expeditionId
+    && !worker.retirePending && !worker.pendingAssignment);
+}
+
 function movePick(state, job, workers, orchard, seconds, tree) {
   if (job.phase === 'seek') {
     if (!tree?.fruit) return true;
@@ -872,14 +893,16 @@ function movePick(state, job, workers, orchard, seconds, tree) {
     if (!tree?.fruit) return true;
     if (state.time < job.until) return false;
     const strength = workers.reduce((sum, worker) => sum + carryCapacity(state, worker), workers.length > 1 ? workerBalance.coOpCarryBonus : 0);
-    const amount = Math.min(strength, availableSpace(state, orchard, job));
+    const space = availableSpace(state, orchard);
+    const capacity = space || (!basketSpace(state, orchard) && canPickAhead(state, orchard, workers) ? basketLimit(orchard) : 0);
+    const amount = Math.min(strength, capacity);
     if (!amount) return true;
     job.load = pick(state, tree, amount);
     if (workers.some(worker => workerPerks(worker).includes('orchardEye'))) {
       const nearby = state.trees.filter(other => other !== tree && other.orchardId === orchard.id && other.fruit && distance(tree,other) < UNIQUE_EFFECTS.orchardEyeRange
         && !state.jobs.some(task => task !== job && task.kind === 'pick' && task.tree === other.id && task.phase !== 'basket'))
         .sort((a,b) => distance(tree,a)-distance(tree,b)).slice(0,UNIQUE_EFFECTS.orchardEyeExtraPlants);
-      let room = availableSpace(state,orchard,job) - job.load;
+      let room = capacity - job.load;
       if (room > 0) job.extraCargo = {};
       for (const other of nearby) {
         if (room <= 0) break;
@@ -895,8 +918,17 @@ function movePick(state, job, workers, orchard, seconds, tree) {
     job.phase = 'basket';
     return false;
   }
-  if (!walkGroup(state, workers, job, orchard.basket, seconds)) return false;
-  const space = availableSpace(state, orchard, job);
+  if (!walkGroup(state, workers, job, orchard.basket, seconds)) {
+    delete job.waitingForBasket;
+    return false;
+  }
+  // Workers at the basket can unload into its actual free space. A crowded
+  // queue must never reserve every slot against itself.
+  const space = basketSpace(state, orchard);
+  if (!space) {
+    job.waitingForBasket = true;
+    return false;
+  }
   const gleaned = job.load < space && workers.some(worker => perkEffect(worker, 'glean') > 0) && random(state) < Math.max(...workers.map(worker => perkEffect(worker, 'glean')));
   const extras = Object.entries(job.extraCargo ?? {});
   const primary = job.load - extras.reduce((sum,[,count]) => sum+count,0);
@@ -908,6 +940,8 @@ function movePick(state, job, workers, orchard, seconds, tree) {
     job.extraCargo[variety] -= stored;
   }
   job.load = Math.max(0, job.load - accepted);
+  if (job.load && !basketSpace(state, orchard)) job.waitingForBasket = true;
+  else delete job.waitingForBasket;
   return job.load === 0;
 }
 
@@ -1052,7 +1086,9 @@ function moveJobs(state, seconds) {
       startSleep(state, worker);
       return false;
     }
-    for (const worker of workers) worker.stamina = Math.max(0, worker.stamina - seconds);
+    if (!job.waitingForBasket || workers.some(worker => distance(worker,orchard.basket) > 1)) {
+      for (const worker of workers) worker.stamina = Math.max(0, worker.stamina - seconds);
+    }
     if (TRADE_ROLES.includes(job.kind)) return !moveTradeJob(state, job, workers[0], speed(state, workers[0]), seconds, nearestHome(state, state.trade.stalls.find(stall => stall.id === job.stallId) ?? orchard.basket), state.industry.roads, target => planGardenWalk(state, workers[0], target));
     if (job.kind === 'scout') return !moveScout(state, job, workers[0], seconds);
     if (job.kind === 'transfer') {
@@ -1147,13 +1183,17 @@ function assignJobs(state, seconds) {
     const courier = dispatchBasket(state, orchard, crew);
     if (courier) busy.add(courier);
     const pickers = crew.filter(worker => worker.workRole !== 'haul');
-    const trees = availableSpace(state, orchard) ? readyTrees.get(orchard.id) ?? [] : [];
+    const full = !basketSpace(state, orchard);
+    const trees = full || availableSpace(state, orchard) ? readyTrees.get(orchard.id) ?? [] : [];
     const distant = trees.find(tree => tree.fruit >= workerBalance.coOpFruitMinimum && distance(orchard.basket, tree) >= BALANCE.coOpDistance);
-    if (pickers.length >= workerBalance.coOpSize && distant && startPick(state, orchard, pickers.slice(0, workerBalance.coOpSize), distant)) {
+    const team = pickers.slice(0, workerBalance.coOpSize);
+    if (team.length === workerBalance.coOpSize && distant && (!full || canPickAhead(state, orchard, team)) && startPick(state, orchard, team, distant)) {
       for (const worker of pickers.splice(0, workerBalance.coOpSize)) busy.add(worker.id);
       trees.splice(trees.indexOf(distant), 1);
     }
     for (const worker of pickers) {
+      if (!trees.length) break;
+      if (full && !canPickAhead(state, orchard, [worker])) continue;
       const nearest = trees.map(tree => ({ tree, gap: distance(tree, worker) })).sort((a, b) => a.gap - b.gap).slice(0, workerBalance.pickerCandidateLimit)
         .map(({ tree }) => ({ tree, route: findRoute(worker, tree, state.industry.roads) })).filter(entry => entry.route)
         .sort((a, b) => a.route.cost - b.route.cost)[0];

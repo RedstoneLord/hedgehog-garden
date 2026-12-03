@@ -296,28 +296,49 @@ export function LodgePanel({ state, dispatch, guided }) {
   </details>;
 }
 
+function PairSlot({ sex, worker, options, onChange }) {
+  const badge = <HedgehogSexIcon sex={sex}/>;
+  const portrait = worker ? <HedgeSprite hedge={{...worker,left:sex === 'female'}}/> : <Glyph name="plus"/>;
+  return <div className="mating-slot" data-sex={sex}>
+    {options ? <GameSelect label={badge} value={worker?.id} options={options} disabled={!options.some(item => !item.disabled)}
+      onChange={onChange} preview={portrait}/>
+      : <div className="mating-occupant">{badge}{portrait}<span>{worker?.name}</span></div>}
+  </div>;
+}
+
+function PairingStation({ state, site, dispatch }) {
+  const [maleId, setMale] = useState(null);
+  const [femaleId, setFemale] = useState(null);
+  const pairing = pairingAt(state,site.id);
+  let male = state.workers.find(worker => worker.id === (pairing?.first ?? maleId));
+  let female = state.workers.find(worker => worker.id === (pairing?.second ?? femaleId));
+  if (pairing && male && female && workerSex(male) === 'female' && workerSex(female) === 'male') [male,female] = [female,male];
+  const choices = state.workers.map(worker => ({value:worker.id,label:worker.name,sex:workerSex(worker),disabled:!availableForDevelopment(state,worker)}));
+  const males = choices.filter(item => item.sex === 'male');
+  const females = choices.filter(item => item.sex === 'female');
+  const eligible = rows => rows.some(item => !item.disabled);
+  const provisions = WORKER_DEVELOPMENT.pairingProvisions;
+  return <>
+    <div className="mating-lineup" role="group" aria-label="Пара в семейном отеле">
+      <PairSlot sex="male" worker={male} options={pairing ? null : males} onChange={setMale}/>
+      <Glyph name="heart" className="mating-heart"/>
+      <PairSlot sex="female" worker={female} options={pairing ? null : females} onChange={setFemale}/>
+    </div>
+    {pairing ? <p role="status">{pairing.until ? `Осталось ${formatDuration(Math.max(0,pairing.until - state.time))}` : 'Родители ещё в пути.'}</p> : <>
+      {(!eligible(males) || !eligible(females)) && <p>Для пары нужны два свободных ёжика разного пола.</p>}
+      <button type="button" className="pixel-button"
+        disabled={!availableForDevelopment(state,male) || !availableForDevelopment(state,female)
+          || state.workers.length + reservedHousing(state) >= housingCapacity(state) || stockCount(state,'provisions') < provisions}
+        onClick={() => dispatch('startPairing',{siteId:site.id,first:maleId,second:femaleId})}>Заселить пару · {provisions} пайков</button>
+    </>}
+  </>;
+}
+
 function StationActions({ state, site, dispatch }) {
   const [workerId, setWorker] = useState(null);
-  const [partner, setPartner] = useState(null);
   const worker = state.workers.find(worker => worker.id === workerId);
   const send = (action, fields = {}) => dispatch(action,{id:site.id, ...fields});
-  if (site.kind === 'mating') {
-    const pairing = pairingAt(state,site.id);
-    if (pairing) return <p>{pairing.until ? `Осталось ${formatDuration(Math.max(0,pairing.until - state.time))}` : 'Родители ещё в пути.'}</p>;
-    const parents = state.workers.map(item => ({value:item.id,label:item.name,sex:workerSex(item),disabled:!availableForDevelopment(state,item)}));
-    const male = parents.filter(item => item.sex === 'male');
-    const female = parents.filter(item => item.sex === 'female');
-    const eligible = rows => rows.some(item => !item.disabled);
-    return <>
-      <GameSelect label={<HedgehogSexIcon sex="male"/>} value={workerId} options={male} disabled={!eligible(male)} onChange={setWorker}/>
-      <GameSelect label={<HedgehogSexIcon sex="female"/>} value={partner} options={female} disabled={!eligible(female)} onChange={setPartner}/>
-      {(!eligible(male) || !eligible(female)) && <p>Для пары нужны два свободных ёжика разного пола.</p>}
-      <button type="button" className="pixel-button"
-        disabled={!male.some(item => item.value === workerId && !item.disabled) || !female.some(item => item.value === partner && !item.disabled)
-          || state.workers.length + reservedHousing(state) >= housingCapacity(state) || stockCount(state,'provisions') < WORKER_DEVELOPMENT.pairingProvisions}
-        onClick={() => dispatch('startPairing',{siteId:site.id,first:workerId,second:partner})}>Заселить пару · {WORKER_DEVELOPMENT.pairingProvisions} пайков</button>
-    </>;
-  }
+  if (site.kind === 'mating') return <PairingStation state={state} site={site} dispatch={dispatch}/>;
   if (site.kind === 'puzzle') return <ChallengeDesk state={state} dispatch={dispatch} stationId={site.id}/>;
   if (site.kind === 'generator') return <>
     <GameSelect label="Топливо" value={site.fuel} options={options(Object.keys(FUELS).filter(key => key !== 'biofuel' || hasResearch(state,key)).map(key => [key,GOODS[key].label]))}
@@ -486,7 +507,7 @@ export function ResearchScreen({ state, dispatch, initialSite, onClose, onBuild,
         </section>}
         {station && <section className="pixel-window research-card" key={station.id}>
           <ResearchStationArt kind={station.kind} active={station.power > 0 || station.output > 0 || station.charge > 0}
-            pairing={station.kind === 'mating' && pairingInProgress(state,station.id)}/>
+            pairing={station.kind === 'mating' && pairingInProgress(state,station.id)} student={station.kind === 'trainer' ? trainerStudent(state,station.id) : undefined}/>
           <h3 className="receipt-anchor">{stationLabel(station)}
             <ResourceReceipts receipts={state.resourceReceipts?.filter(receipt => receipt.anchor === station.id)} className="panel-receipts"/>
           </h3>

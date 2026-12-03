@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Glyph } from './art.jsx';
 
-export function GameSelect({ label, value, options, onChange, disabled = false }) {
+export function GameSelect({ label, value, options, onChange, disabled = false, preview }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const control = useRef(null);
@@ -41,6 +41,7 @@ export function GameSelect({ label, value, options, onChange, disabled = false }
     <span id={`${id}-label`}>{label}</span>
     <button ref={control} type="button" className="game-select-toggle" role="combobox" aria-controls={`${id}-options`}
       aria-labelledby={`${id}-label ${id}-value`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+      {preview && <span className="game-select-portrait" aria-hidden="true">{preview}</span>}
       <span id={`${id}-value`}>{choice?.label ?? 'Выбрать'}</span><Glyph name="down"/>
     </button>
     {open && <div className="game-select-options" role="listbox" id={`${id}-options`} aria-labelledby={`${id}-label`}>

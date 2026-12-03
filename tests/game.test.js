@@ -695,6 +695,39 @@ test('a full orchard basket cannot overfill, and two baskets can travel at once'
   assert.equal(game.jobs.length, 0);
 });
 
+test('collectors carry a harvest to a full basket and can all unload over successive pickups', () => {
+  let game = { ...start(102), apples:100_000 };
+  game = act(act(game,'recruit'),'recruit');
+  const orchard = game.orchards[0];
+  orchard.ready = [{red:10,gold:0}];
+  game.trees = [[-45,31],[10,56],[45,31]].map(([dx,dy],index) => ({
+    id:game.nextId++, orchardId:orchard.id, x:orchard.basket.x+dx, y:orchard.basket.y+dy,
+    variety:index === 1 ? 'gold' : 'red', fruit:5, readyAt:0,
+  }));
+  for (const worker of game.workers) {
+    worker.workRole = 'collect';
+    worker.stats.strength = 12;
+    worker.perk = null;
+  }
+  game = until(game,state => state.jobs.filter(job => job.waitingForBasket).length === 3);
+  assert.deepEqual(game.jobs.map(job => job.load),[5,5,5]);
+  assert.equal(fruitCount(game.orchards[0].ready[0]),10);
+  assert.equal(fruitCount(game.orchards[0].fill),0);
+  assert.ok(game.workers.every(worker => distance(worker,orchard.basket) < 1));
+  assert.match(workerActivity(game,game.workers[0]),/^Ждёт места в корзине/);
+  const stamina = game.workers.map(worker => worker.stamina);
+  game = advance(restoreGame(JSON.stringify(game)),1000);
+  assert.deepEqual(game.workers.map(worker => worker.stamina),stamina);
+  game = advance(act(game,'sendBasket'),85);
+  assert.equal(game.jobs.filter(job => job.waitingForBasket).length,1);
+  assert.equal(fruitCount(game.orchards[0].ready[0]),10);
+  game = advance(act(game,'sendBasket'),85);
+  assert.equal(game.jobs.filter(job => job.kind === 'pick').length,0);
+  assert.equal(fruitCount(game.orchards[0].fill),5);
+  const carried = game.jobs.filter(job => job.kind === 'manual').map(job => job.cargo);
+  assert.equal(carried.reduce((sum,cargo) => sum + (cargo.gold ?? 0),game.orchards[0].fill.gold),5);
+});
+
 test('a reserved courier leaves the full basket in place until loading finishes', () => {
   let game = act({ ...grow(newGame(71), near), apples: 100 }, 'unlock');
   const tree = game.trees[0].id;

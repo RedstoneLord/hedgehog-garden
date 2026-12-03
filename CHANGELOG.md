@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2.4 — Bright Ideas
+
+- Training grounds animate the hedgehog and its equipment for each of the six courses.
+- Gatherers can harvest while their basket is full and wait with the crop until it can be unloaded.
+- The family hotel shows two square portraits with a heart between them. The profiles of new offspring record both parents.
+
+See the [0.9.2.4 release notes](versions/0.9.2.4/RELEASE.md).
+
 ## 0.9.2.3 — Bright Ideas
 
 - Updated the Android launcher icon, web home-screen icons, and favicon to use the current pixel hedgehog.

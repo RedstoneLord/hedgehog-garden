@@ -1,4 +1,5 @@
 import { Glyph } from './art.jsx';
+import { TrainingScene } from './training-art.jsx';
 
 const ink = '#262b3d';
 const steel = '#57627a';
@@ -27,10 +28,11 @@ function Statue() {
 const buildings = { battery:Battery, statue:Statue };
 const bitmaps = import.meta.glob('./research-sprites/*.{png,webp}', { eager:true, query:'?inline', import:'default' });
 
-export function ResearchStationArt({ kind, active = false, icon = false, pairing = false }) {
+export function ResearchStationArt({ kind, active = false, icon = false, pairing = false, student }) {
   const className = icon ? 'project-sprite' : 'research-building-art';
   const sprite = bitmaps[`./research-sprites/${kind}.png`];
   if (sprite) {
+    if (kind === 'trainer' && student?.train?.until && !icon) return <TrainingScene student={student} sprite={sprite}/>;
     const powered = active && bitmaps[`./research-sprites/${kind}-on.png`];
     const animated = active && !icon && bitmaps[`./research-sprites/${kind}-on.webp`];
     const picture = <picture className={pairing ? 'pairing-building' : className} data-kind={kind} data-active={active} aria-hidden="true">

@@ -148,7 +148,7 @@ function ProfileTraining({ state, worker, dispatch }) {
   </section>;
 }
 
-export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
+export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign, onInspect }) {
   const stats = workerCharacteristics(state, worker);
   const look = hedgehogLookLabel(worker);
   const perks = workerPerks(worker);
@@ -170,6 +170,15 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
           aria-label="Показать ёжика на карте"><Glyph name="center"/></button></Tooltip>
       </figcaption>
     </figure>
+    {worker.parents?.length > 0 && <section className="profile-parents" aria-label="Родители">
+      <h3>Родители</h3>
+      <div>{worker.parents.map(parent => {
+        const relative = state.workers.find(item => item.id === parent.id);
+        const label = <><HedgehogSexIcon sex={parent.sex}/>{relative?.name ?? parent.name}</>;
+        return relative ? <button key={parent.id} type="button" className="pixel-button mini" onClick={() => onInspect(relative)}>{label}</button>
+          : <span key={parent.id} className="profile-parent-name">{label}</span>;
+      })}</div>
+    </section>}
     {researchUnlocked(state) && <ProfileTraining key={worker.id} state={state} worker={worker} dispatch={dispatch}/>}
     <WorkAssignment state={state} worker={worker} places={places} dispatch={dispatch} onAssign={onAssign}/>
     <div className="profile-stamina"><span><Glyph name="endurance"/> Запас сил</span><span>{Math.ceil(stats.stamina)}/{stats.maxStamina}</span>

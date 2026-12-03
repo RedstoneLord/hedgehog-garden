@@ -150,6 +150,51 @@
   65% { transform: translate(2px,-1px); }
 }
 @media (prefers-reduced-motion:reduce) { .pairing-building { animation:none; } }
+
+.training-scene { position:relative; aspect-ratio:48 / 39; }
+.training-scene > :is(img,.training-platform,.training-movement) { position:absolute; inset:0; width:100%; height:100%; }
+.training-student { position:absolute; width:42%; left:27%; top:34%; }
+.training-scene[data-training=speed] .training-student { top:32%; }
+.training-scene[data-training=strength] .training-student { left:23%; animation:training-squat 1.15s steps(1,end) infinite; }
+.training-scene[data-training=endurance] .training-student { left:23%; animation:training-step 1.35s steps(1,end) infinite; }
+.training-scene[data-training=dexterity] .training-student { left:25%; }
+.training-scene[data-training=handling] .training-student { left:19%; animation:training-squat 1.4s steps(1,end) infinite; }
+.training-scene[data-training=foraging] .training-student { width:37%; left:12%; top:39%; animation:training-sniff 1.8s steps(1,end) infinite; }
+.training-belt { animation:training-belt .4s steps(3,end) infinite; }
+.training-lift { animation:training-lift 1.15s steps(1,end) infinite; }
+.training-ball { animation:training-juggle 1.5s steps(3,end) var(--ball-delay) infinite; }
+.training-box { animation:training-stack 1.4s steps(1,end) infinite; }
+.training-scent { animation:training-scent 1.8s steps(1,end) infinite; }
+@keyframes training-belt { to { transform:translateX(-2px); } }
+@keyframes training-squat { 0%, 62% { transform:translateY(5%); } 40%, 100% { transform:translateY(0); } }
+@keyframes training-step { 0%, 72% { transform:translate(0,0); } 32%, 100% { transform:translate(33%,-26%); } }
+@keyframes training-lift { 0%, 62% { transform:translateY(0); } 40%, 100% { transform:translateY(-7px); } }
+@keyframes training-juggle { 0%, 100% { transform:translate(0,2px); } 30% { transform:translate(4px,-12px); } 60% { transform:translate(11px,-10px); } 85% { transform:translate(8px,2px); } }
+@keyframes training-stack { 0%, 100% { transform:translate(0,0); } 26% { transform:translate(1px,-10px); } 55%, 76% { transform:translate(10px,-6px); } }
+@keyframes training-sniff { 35% { transform:translate(24%,7%); } 72% { transform:translate(45%,-5%); } }
+@keyframes training-scent { 0%, 72% { opacity:0; } 35% { opacity:1; } 100% { opacity:0; } }
+@media (prefers-reduced-motion:reduce) {
+  .training-scene :is(.training-student,.training-belt,.training-lift,.training-ball,.training-box,.training-scent) { animation:none; }
+  .training-ball:nth-child(2) { transform:translate(4px,-12px); }
+  .training-ball:nth-child(3) { transform:translate(11px,-8px); }
+}
+
+.mating-lineup { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:start; gap:clamp(7px,3vw,16px); width:min(100%,280px); margin:0 auto 15px; }
+.mating-slot { min-width:0; --slot-color:#86cafa; }
+.mating-slot[data-sex=female] { --slot-color:#ffa1ce; }
+.mating-slot .game-select { position:relative; margin:0; }
+.mating-slot .game-select > span:first-child { position:absolute; z-index:1; top:7px; left:7px; pointer-events:none; }
+.mating-slot :is(.game-select-toggle,.mating-occupant) { width:100%; aspect-ratio:1; min-height:0; display:grid; grid-template-rows:1fr auto; justify-items:center; align-items:center; gap:1px; border:2px solid var(--slot-color); padding:12px 4px 5px; background:#282636; box-shadow:inset 0 0 0 2px #503f55; }
+.mating-slot .game-select-toggle { font-size:12px; }
+.mating-slot .game-select-toggle > .glyph { position:absolute; width:10px; height:10px; right:6px; top:7px; }
+.mating-slot .game-select-toggle > span:last-of-type { overflow-wrap:anywhere; text-align:center; }
+.mating-slot .game-select-portrait { display:grid; width:100%; place-items:center; }
+.mating-slot .game-select-portrait > .glyph { width:18px; height:18px; opacity:.65; }
+.mating-slot .hedge-sprite { width:74%; }
+.mating-slot .game-select-options { overflow-wrap:anywhere; }
+.mating-occupant { position:relative; text-align:center; font-size:12px; overflow-wrap:anywhere; }
+.mating-occupant > .hedgehog-sex-icon { position:absolute; left:5px; top:5px; }
+.mating-heart.glyph { width:clamp(21px,6vw,32px); height:auto; margin-top:clamp(26px,12vw,43px); filter:drop-shadow(2px 3px #241e2e); }
 @media (max-width:700px) {
   .research-branches { display:none; }
   .research-branch-picker { display:block; }

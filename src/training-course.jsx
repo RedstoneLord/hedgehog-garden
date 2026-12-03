@@ -3,6 +3,7 @@ import { availableForDevelopment, trainingCost } from './development.js';
 import { GameSelect } from './game-select.jsx';
 import { stockCount } from './industry.js';
 import { STAT_INFO } from './orchard.js';
+import { TRAINING_EXERCISES } from './training-art.jsx';
 
 export function TrainingCourse({ state, worker, site, dispatch }) {
   const [picked, setPicked] = useState(null);
@@ -31,6 +32,6 @@ export function TrainingCourse({ state, worker, site, dispatch }) {
 export function TrainingStatus({ state, worker }) {
   const { stat, until } = worker.train;
   return <p role="status">{STAT_INFO[stat].label} · {until
-    ? `Осталось ${Math.max(0,Math.ceil((until - state.time)/1000))} сек.`
+    ? `${TRAINING_EXERCISES[stat]} · осталось ${Math.max(0,Math.ceil((until - state.time)/1000))} сек.`
     : 'В пути на учебную площадку'}</p>;
 }

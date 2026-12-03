@@ -242,7 +242,7 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   if (kind === 'research-site') return <button type="button" className="map-item industry-item research-item" style={base} data-range-owner={item.id}
     aria-label={`Открыть: ${stationLabel(item.site)}`} onClick={event => handlers.industry(event,item.site)}>
     <ResearchStationArt kind={item.site.kind} active={item.site.power > 0 || item.site.output > 0 || item.site.charge > 0}
-      pairing={item.site.kind === 'mating' && pairingInProgress(state,item.site.id)}/><span className="basket-label">{stationLabel(item.site)}</span>
+      pairing={item.site.kind === 'mating' && pairingInProgress(state,item.site.id)} student={item.student}/><span className="basket-label">{stationLabel(item.site)}</span>
     <ResourceReceipts receipts={receipts}/>
   </button>;
   if (kind === 'stall') return <button type="button" className="map-item stall-item" style={base} data-range-owner={item.id}
@@ -422,6 +422,10 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   const driving = new Set(riders.values());
   const exploring = new Set(state.exploration?.active.filter(trip => trip.phase === 'inside').flatMap(trip => trip.ids));
   const insideHotel = new Set(state.pairingJobs?.filter(job => job.until > state.time).flatMap(job => [job.first,job.second]));
+  const sites = researchSites(state);
+  const activeCourses = new Map(state.workers.filter(worker => worker.train?.until > state.time).map(worker => [worker.train.siteId,worker]));
+  const trainingAt = new Map(sites.filter(site => site.kind === 'trainer' && activeCourses.has(site.id)).map(site => [site.id,activeCourses.get(site.id)]));
+  const training = new Set([...trainingAt.values()].map(worker => worker.id));
   const workingInside = new Map([
     ...state.industry.workshops.filter(site => site.batch?.workerId).map(site => [site.batch.workerId, site]),
     ...state.industry.mines.filter(site => site.mineAt && site.minerId).map(site => [site.minerId, site]),
@@ -451,7 +455,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
       { ...peak, id: `mountain-${index}`, kind: 'mountain' },
     ]),
     ...industryStations(state).map(site => ({ ...site, site, motion:renderPath(site), riderId:riders.get(site.id), kind: 'industry' })),
-    ...researchSites(state).map(site => ({ ...site, site, kind:'research-site' })),
+    ...sites.map(site => ({ ...site, site, kind:'research-site', student:trainingAt.get(site.id) })),
     ...state.trade.stalls.map((stall,index) => ({ ...stall, scientist: scientistWaiting && accountStall?.id === stall.id, kind:'stall', ordinal:index+1, stallId:stall.id, id:`stall-${stall.id}` })),
     ...state.trade.stalls.flatMap(stall => stall.customers.map(customer => ({ ...customer, motion:renderPath(customer), kind:'customer', person:customer.kind, id:`customer-${customer.id}` }))),
     ...state.trade.wild.map(patch => ({ ...patch, kind:'wild' })),
@@ -475,7 +479,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
     ...(state.shelvesLevel > 0 ? [{ x: HOUSE.x + 63, y: HOUSE.y + 26, id: 'crate-rack', kind: 'crate-rack', level: state.shelvesLevel }] : []),
     ...(state.upgrades.includes('pantry') ? [{ ...STOREHOUSE, id: 'storage', kind: 'storage' }] : []),
     ...state.jobs.filter(job => job.kind === 'manual').map(job => ({ ...job.carrier, motion:renderPath(job.carrier), id: `courier-${job.id}`, kind: 'manual', level: orchardsById[job.orchardId]?.basketLevel })),
-    ...state.workers.filter(worker => !exploring.has(worker.id) && !driving.has(worker.id) && !insideHotel.has(worker.id)
+    ...state.workers.filter(worker => !exploring.has(worker.id) && !driving.has(worker.id) && !insideHotel.has(worker.id) && !training.has(worker.id)
       && (!workingInside.has(worker.id) || distance(worker, workingInside.get(worker.id)) >= 28))
       .map(item => ({ ...item, motion:renderPath(item), kind: 'worker' })),
   ];
@@ -1424,7 +1428,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
     {state.unlocked && <Panel name="Ёжики" symbol="hedge" side="party" open={partyOpen} guided={Boolean(partyTarget && !partyOpen)} profile={partyOpen ? profile : null} onProfileClose={() => setProfile(null)}
       onRename={name => dispatch('renameWorker', { id: profile.id, name })}
       toggle={() => { if (!wide && !partyOpen) setShopOpen(false); setPartyOpen(!partyOpen); }}>
-      {profile ? <HedgeProfile state={state} worker={profile} dispatch={dispatch} onLocate={() => locate(profile)} onAssign={() => startAssignment(profile)}/>
+      {profile ? <HedgeProfile key={profile.id} state={state} worker={profile} dispatch={dispatch} onLocate={() => locate(profile)} onAssign={() => startAssignment(profile)} onInspect={inspect}/>
         : <WorkerList state={state} dispatch={dispatch} onInspect={worker => inspect(worker, true)} onAssign={startAssignment} assigningId={assigning?.id} orchardId={orchard.id} tutorialTarget={partyTarget} onTeam={openTeam}/>}
     </Panel>}
     <Panel name="Магазин" symbol="seed" side="shop" open={shopOpen} guided={Boolean(shopTarget && !shopOpen)} contentKey={selected?.id ?? 'general'}

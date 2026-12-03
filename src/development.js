@@ -198,6 +198,7 @@ export function advanceDevelopment(state, seconds, plan, createWorker, applyAssi
     delete a.pairing; delete b.pairing;
     const child = createWorker();
     Object.assign(child,job.result,site && {x:site.x,y:site.y});
+    child.parents = [a,b].map(worker => ({id:worker.id,name:worker.name,sex:workerSex(worker)}));
     child.stamina = maxStamina(child);
     state.notice = { text:`В семейном отеле появился ёжик: ${child.name}!`, symbol:'hedge', at:state.time, serial:state.nextId++ };
     return false;

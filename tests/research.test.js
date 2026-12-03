@@ -464,6 +464,9 @@ test('offspring are rolled once, reserve housing, and retain valid stats and per
   assert.equal(child.skin,expected.skin);
   assert.equal(child.quillTips,expected.quillTips);
   assert.ok(Object.values(child.stats).every(value => value >= 1 && value <= 20));
+  assert.deepEqual(child.parents,state.workers.slice(0,2).map(({id,name,sex}) => ({id,name,sex})));
+  state = roundtrip(act(state,'renameWorker',{id:first,name:'Па́па'}));
+  assert.equal(state.workers.find(worker => worker.id === child.id).parents[0].name,state.workers[0].name);
 });
 
 test('offspring can inherit the coat, face and tip colors from different parents', () => {

@@ -115,6 +115,7 @@ const glyphs = {
   play: ['........','.Y......','.YYY....','.YYYYY..','.YYYYY..','.YYY....','.Y......','........'],
   menu: ['........','YYYYYYYY','........','YYYYYYYY','........','YYYYYYYY','........','........'],
   clock: ['..YYYY..','.YW..WY.','YW.Y..WY','YW.Y..WY','YW.YY.WY','YW....WY','.YW..WY.','..YYYY..'],
+  heart: ['.RR..RR.','RHRRRHRR','RHRRRRRR','RRRRRRRR','.RRRRRR.','..RRRR..','...RR...','........'],
   minus: ['........','........','........','.YYYYYY.','.YYYYYY.','........','........','........'],
   plus: ['........','...YY...','...YY...','.YYYYYY.','.YYYYYY.','...YY...','...YY...','........'],
   center: ['...YY...','...YY...','........','YY.YY.YY','YY.YY.YY','........','...YY...','...YY...'],
