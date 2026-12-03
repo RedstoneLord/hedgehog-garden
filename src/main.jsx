@@ -47,6 +47,7 @@ import { DryRiverBed, ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen
 import { CropArt } from './item-art.jsx';
 import { encodeSave } from './save-format.js';
 import { createSaveSlots } from './save-slots.js';
+import { createPlaytimeClock, gardenPlaytime } from './playtime.js';
 import { GameSelect } from './game-select.jsx';
 import { WorkBoard } from './work-board.jsx';
 import { pairingInProgress } from './development.js';
@@ -119,10 +120,17 @@ function useGame(screen) {
     return { slot, game:resumeGarden(game), damaged };
   });
   const latest = useRef(session);
+  const nativeForeground = useRef(true);
+  const [playtime] = useState(() => createPlaytimeClock(gardenPlaytime(session.game)));
   useLayoutEffect(() => { latest.current = session; }, [session]);
   useEffect(() => {
     if (screen === 'launch') return;
     const playing = screen === 'game';
+    function syncPlaytime() {
+      if (playing && !document.hidden && nativeForeground.current) playtime.resume();
+      else playtime.pause();
+    }
+    syncPlaytime();
     const stepsPerTick = import.meta.env.DEV && DEBUG_FAST_FORWARD ? 6 : 1;
     let previous = performance.now();
     const tick = playing ? setInterval(() => {
@@ -137,26 +145,44 @@ function useGame(screen) {
     }, 85) : undefined;
     const save = () => {
       const {slot,game,damaged} = latest.current;
-      if (!damaged) slots.write(slot,game);
+      if (!damaged) slots.write(slot,{ ...game, playtimeMs:playtime.read() });
     };
-    const saveWhenHidden = () => { if (document.hidden) save(); };
-    if (globalThis.OrchardAndroid) globalThis.orchardFlushSave = save;
+    const pauseAndSave = () => {
+      playtime.pause();
+      save();
+    };
+    const saveWhenHidden = () => {
+      syncPlaytime();
+      if (document.hidden) save();
+    };
+    if (globalThis.OrchardAndroid) {
+      globalThis.orchardFlushSave = save;
+      globalThis.orchardSetForeground = foreground => {
+        nativeForeground.current = foreground;
+        syncPlaytime();
+      };
+    }
     const autosave = playing ? setInterval(save, globalThis.OrchardAndroid ? 2500 : 600) : undefined;
     if (!playing) save();
     document.addEventListener('visibilitychange', saveWhenHidden);
-    window.addEventListener('pagehide', save);
+    window.addEventListener('pagehide', pauseAndSave);
+    window.addEventListener('pageshow', syncPlaytime);
     return () => {
+      playtime.pause();
       clearInterval(tick);
       clearInterval(autosave);
       document.removeEventListener('visibilitychange', saveWhenHidden);
       if (globalThis.orchardFlushSave === save) delete globalThis.orchardFlushSave;
-      window.removeEventListener('pagehide', save);
+      delete globalThis.orchardSetForeground;
+      window.removeEventListener('pagehide', pauseAndSave);
+      window.removeEventListener('pageshow', syncPlaytime);
     };
-  }, [screen,slots]);
+  }, [screen,slots,playtime]);
 
   function replace(imported) {
     const {slot} = latest.current;
     if (!slots.write(slot,imported)) return false;
+    playtime.reset(gardenPlaytime(imported));
     const next = { slot, game:imported, damaged:false };
     latest.current = next;
     setSession(next);
@@ -167,9 +193,10 @@ function useGame(screen) {
     const current = latest.current;
     if (slot === current.slot) return !current.damaged;
     const target = slots.read(slot);
-    if (target.damaged || !current.damaged && !slots.write(current.slot,current.game)) return false;
+    if (target.damaged || !current.damaged && !slots.write(current.slot,{ ...current.game, playtimeMs:playtime.read() })) return false;
     const game = resumeGarden(target.game);
     if (!slots.write(slot,game) || !slots.select(slot)) return false;
+    playtime.reset(gardenPlaytime(game));
     const next = {slot,game,damaged:false};
     latest.current = next;
     setSession(next);
@@ -183,7 +210,7 @@ function useGame(screen) {
     });
   }
 
-  return {state:session.game, slot:session.slot, damaged:session.damaged, slots, dispatch, replace, openSlot};
+  return {state:{ ...session.game, playtimeMs:playtime.read() }, slot:session.slot, damaged:session.damaged, slots, dispatch, replace, openSlot, pausePlaytime:playtime.pause};
 }
 
 function WorkerSpeech({ quote, workerId }) {
@@ -1460,7 +1487,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
 
 function App() {
   const [screen, setScreen] = useState('launch');
-  const {state,slot,damaged,slots,dispatch,replace,openSlot} = useGame(screen);
+  const {state,slot,damaged,slots,dispatch,replace,openSlot,pausePlaytime} = useGame(screen);
   const audio = useGameAudio(state);
   const [revision, setRevision] = useState(0);
   const gameLayer = useRef(null);
@@ -1471,7 +1498,7 @@ function App() {
 
   return <>
     {screen !== 'launch' && <div ref={gameLayer} className="game-layer" inert={!playing}>
-      <GameView key={revision} active={playing} state={state} dispatch={dispatch} onMenu={() => setScreen('menu')} onImport={imported => {
+      <GameView key={revision} active={playing} state={state} dispatch={dispatch} onMenu={() => { pausePlaytime(); setScreen('menu'); }} onImport={imported => {
         if (!replace(imported)) return false;
         setRevision(current => current + 1);
         return true;

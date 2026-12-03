@@ -3,6 +3,7 @@ import test from 'node:test';
 import { newGame, SAVE_KEY } from '../src/game.js';
 import { encodeSave } from '../src/save-format.js';
 import { createSaveSlots, SAVE_SLOTS } from '../src/save-slots.js';
+import { createPlaytimeClock, formatPlaytime, gardenPlaytime } from '../src/playtime.js';
 
 function browserStorage() {
   const entries = new Map();
@@ -68,4 +69,38 @@ test('an unreadable save is distinguishable from an empty slot', () => {
   assert.deepEqual(slots.read(1),{game:null,damaged:false});
   assert.equal(storage.getItem(SAVE_KEY),'invalid data');
   assert.equal(slots.select(4),false);
+});
+
+test('playtime pauses between active sessions and resets to the selected garden', () => {
+  let now = 0;
+  const clock = createPlaytimeClock(1000, () => now);
+  clock.resume();
+  now += 500;
+  clock.resume();
+  now += 1700;
+  clock.pause();
+  now += 60_000;
+  assert.equal(clock.read(),3200);
+  clock.resume();
+  now += 300;
+  assert.equal(clock.read(),3500);
+  clock.reset(400);
+  now += 70_000;
+  clock.pause();
+  assert.equal(clock.read(),70_400);
+  assert.equal(formatPlaytime(clock.read()),'1 мин 10 с');
+});
+
+test('garden stats load the recorded playtime independently of simulation time and backfill legacy saves', () => {
+  const storage = browserStorage();
+  const legacy = {...newGame(41),time:180_000};
+  delete legacy.playtimeMs;
+  storage.setItem(SAVE_KEY,JSON.stringify(legacy));
+  const slots = createSaveSlots(storage);
+  assert.equal(gardenPlaytime(slots.read(0).game),180_000);
+  assert.equal(slots.write(1,{...newGame(42),time:30_000_000,playtimeMs:3_900_000}),true);
+  assert.equal(formatPlaytime(gardenPlaytime(slots.read(1).game)),'1 ч 5 мин');
+  assert.equal(gardenPlaytime(slots.read(0).game),180_000);
+  assert.equal(slots.write(1,newGame(43)),true);
+  assert.equal(gardenPlaytime(slots.read(1).game),0);
 });

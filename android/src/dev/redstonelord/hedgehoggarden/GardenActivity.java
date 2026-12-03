@@ -101,12 +101,14 @@ public final class GardenActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         web.onResume();
+        web.evaluateJavascript("window.orchardSetForeground?.(true)", null);
         resumePendingInstall();
         updates.resume();
     }
 
     @Override protected void onPause() {
         updates.pause();
+        web.evaluateJavascript("window.orchardSetForeground?.(false)", null);
         flushSave(null);
         web.onPause();
         super.onPause();

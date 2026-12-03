@@ -3,6 +3,7 @@ import { AppleTree, BasketArt, FlowerArt, Glyph, HedgeSprite, HouseArt, WorldBac
 import { GUIDE } from './game.js';
 import { isFieldCrop } from './orchard.js';
 import { SAVE_SLOTS } from './save-slots.js';
+import { formatPlaytime, gardenPlaytime } from './playtime.js';
 import { WORLD } from './terrain.js';
 import logo from './menu-logo.png?inline';
 import './main-menu.css';
@@ -86,6 +87,7 @@ function SoundOption({ name, label, enabled, onToggle }) {
 
 function SaveStats({ state }) {
   const stats = [
+    ['clock', 'Время игры', formatPlaytime(gardenPlaytime(state))],
     ['xp', 'Уровень', state.level],
     ['hedge', 'Ёжики', state.workers.length],
     ['apple', 'Яблони', state.trees.filter(tree => !isFieldCrop(tree.variety)).length],
@@ -95,7 +97,7 @@ function SaveStats({ state }) {
   ];
   return <dl className="menu-stats">
     {stats.map(([icon, label, value]) => <div key={icon}>
-      <dt><Glyph name={icon}/>{label}</dt><dd>{number.format(value)}</dd>
+      <dt><Glyph name={icon}/>{label}</dt><dd>{typeof value === 'number' ? number.format(value) : value}</dd>
     </div>)}
   </dl>;
 }

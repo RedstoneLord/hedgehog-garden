@@ -257,7 +257,7 @@ function spawnFlower(state) {
 
 export function newGame(seed = Math.floor(Math.random() * 4294967296)) {
   const state = {
-    version: 4, mapVersion: MAP_VERSION, basketCapacityVersion: 1, balanceVersion: 1, random: seed >>> 0, time: 0, nextId: 1, ...STARTING_RESOURCES, seedPurchases: 0,
+    version: 4, mapVersion: MAP_VERSION, basketCapacityVersion: 1, balanceVersion: 1, random: seed >>> 0, time: 0, playtimeMs: 0, nextId: 1, ...STARTING_RESOURCES, seedPurchases: 0,
     trees: [], orchards: [makeOrchard(START_ORCHARD, START_BASKET)], unlocked: false, workers: [], favorites: [],
     upgrades: [], jobs: [], quote: null, lastTalk: null, flowerAt: 0, flowers: [], boostUntil: 0,
     deliveries: [], basketReceipt: null, notice: null, guide: null, firstDelivery: false, firstCoOp: false,

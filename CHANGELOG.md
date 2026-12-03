@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2.3 — Bright Ideas
+
+- Updated the Android launcher icon, web home-screen icons, and favicon to use the current pixel hedgehog.
+- Main menu statistics show the garden's total playtime. The timer runs while the game is in the foreground and saves separately for each garden.
+
+See the [0.9.2.3 release notes](versions/0.9.2.3/RELEASE.md).
+
 ## 0.9.2.2 — Bright Ideas
 
 - Fixed overlapping resource counters and action buttons on phones and desktops. The counter positions stay fixed as totals change and the menu opens.
