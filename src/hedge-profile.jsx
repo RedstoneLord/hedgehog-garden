@@ -1,6 +1,9 @@
 import { statDescription } from './discovery-copy.js';
 import { researchUnlocked } from './commission.js';
-import { researchSite, stationLabel } from './research.js';
+import { researchSite, researchSites, stationLabel } from './research.js';
+import { trainerStudent } from './development.js';
+import { distance } from './routes.js';
+import { TrainingCourse, TrainingStatus } from './training-course.jsx';
 import { ResearchStationArt } from './research-screen.jsx';
 import { perkDescription, PERK_TIERS, workerPerks } from './perks.js';
 import { availablePerkJobs, JobAdvice } from './job-advice.jsx';
@@ -123,6 +126,27 @@ function WorkAssignment({ state, worker, places, dispatch, onAssign }) {
   </section>;
 }
 
+function ProfileTraining({ state, worker, dispatch }) {
+  const [picked, setPicked] = useState(null);
+  const trainers = researchSites(state).filter(site => site.kind === 'trainer');
+  if (worker.train) return <TrainingStatus state={state} worker={worker}/>;
+  if (!trainers.length) return null;
+  const free = trainers.filter(site => !trainerStudent(state,site.id)).sort((a,b) => distance(worker,a) - distance(worker,b));
+  const site = free.find(site => site.id === picked) ?? free[0];
+  return <section className="profile-training" aria-label="Тренировка">
+    {worker.stayAt && <button className="pixel-button mini" type="button" onClick={() => dispatch('resumeWork',{id:worker.id})}>Вернуться к работе</button>}
+    <details>
+      <summary><Glyph name="strength"/> Тренировка</summary>
+      <div className="profile-training-options">
+        {free.length > 1 && <GameSelect label="Площадка" value={site.id} onChange={setPicked}
+          options={free.map(site => ({value:site.id,label:`${stationLabel(site)} · ${trainers.indexOf(site) + 1}`}))}/>}
+        {site ? <TrainingCourse state={state} worker={worker} site={site} dispatch={dispatch}/>
+          : <p>Все учебные площадки заняты.</p>}
+      </div>
+    </details>
+  </section>;
+}
+
 export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
   const stats = workerCharacteristics(state, worker);
   const perks = workerPerks(worker);
@@ -143,6 +167,7 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
           aria-label="Показать ёжика на карте"><Glyph name="center"/></button></Tooltip>
       </figcaption>
     </figure>
+    {researchUnlocked(state) && <ProfileTraining key={worker.id} state={state} worker={worker} dispatch={dispatch}/>}
     <WorkAssignment state={state} worker={worker} places={places} dispatch={dispatch} onAssign={onAssign}/>
     <div className="profile-stamina"><span><Glyph name="endurance"/> Запас сил</span><span>{Math.ceil(stats.stamina)}/{stats.maxStamina}</span>
       <div className="stamina-track" role="progressbar" aria-label="Запас сил" aria-valuemin={0}
@@ -169,7 +194,6 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
       {(perks.length === 3 ? perks : [null]).map(replace => <button key={replace ?? 'empty'} type="button" className="pixel-button mini"
         onClick={() => dispatch('replacePerk',{id:worker.id,earn:key,replace})}>{replace ? `Заменить «${PERKS[replace].name}»` : 'Добавить перк'}</button>)}
     </section>)}
-    {worker.stayAt && !worker.train && <button className="pixel-button mini" type="button" onClick={() => dispatch('resumeWork',{id:worker.id})}>Вернуться к работе</button>}
     <JobAdvice places={places} worker={worker}/>
     {researchUnlocked(state) && <section className="profile-assignment">
       {worker.retirePending ? <p>Заканчивает рейс перед отдыхом.</p> : confirm ? <>

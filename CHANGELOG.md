@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2.1 — Bright Ideas
+
+- Retraced both hedgehog sprites from design panel 8, restoring the jagged quill silhouette, distinct patches of gold and dark brown, and the original face proportions.
+- Parents stay out of sight on the map once they're both inside the family hotel. Training can be started from a hedgehog's profile, with the closest free training ground selected automatically.
+
+See the [0.9.2.1 release notes](versions/0.9.2.1/RELEASE.md).
+
 ## 0.9.2 — Bright Ideas
 
 - Adopted hedgehog design 8, with stepped quills, gold highlights, and distinct male and female silhouettes. The sprites carry existing hedgehogs' colors and hats across the map, profiles, and menus.

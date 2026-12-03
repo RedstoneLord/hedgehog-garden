@@ -9,11 +9,11 @@ import { GameSelect } from './game-select.jsx';
 import { ResourceReceipts } from './resource-receipts.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliveryStatus, scientistDemand, scientistReady } from './commission.js';
-import { canParent, pairingAt, pairingInProgress, reservedHousing, trainingCost } from './development.js';
+import { availableForDevelopment, pairingAt, pairingInProgress, reservedHousing, trainerStudent } from './development.js';
 import { workerSex } from './hedgehog-sex.js';
 import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 import { discoveredGoods, GOODS, RECIPES, stockCount, housingCapacity } from './industry.js';
-import { STAT_INFO } from './orchard.js';
+import { TrainingCourse, TrainingStatus } from './training-course.jsx';
 import { chargeCapacity, fuelCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchAvailable, researchBlocked, researchCooldown, researchProgress, researchQuote, researchRemaining, researchSite, researchSites, stationLabel } from './research.js';
 import { perkDescription, PERKS, workerPerks } from './perks.js';
 import { availablePerkJobs } from './job-advice.jsx';
@@ -297,18 +297,12 @@ export function LodgePanel({ state, dispatch, guided }) {
 function StationActions({ state, site, dispatch }) {
   const [workerId, setWorker] = useState(null);
   const [partner, setPartner] = useState(null);
-  const [stat, setStat] = useState('speed');
   const worker = state.workers.find(worker => worker.id === workerId);
-  const training = state.workers.find(worker => worker.train?.siteId === site.id);
-  const busy = candidate => candidate.train || candidate.pairing || candidate.retirePending || state.jobs.some(job => job.workers.includes(candidate.id))
-    || state.industry.workshops.some(site => site.batch?.workerId === candidate.id) || state.industry.tractors.some(({trip}) => trip?.driverId === candidate.id) || candidate.industryCargo || candidate.fuelCan || candidate.powerCargo;
-  const workers = state.workers.map(candidate => ({value:candidate.id,label:candidate.name,disabled:site.kind !== 'wardrobe' && Boolean(busy(candidate))}));
   const send = (action, fields = {}) => dispatch(action,{id:site.id, ...fields});
-  const quote = worker && trainingCost(state,worker,stat);
   if (site.kind === 'mating') {
     const pairing = pairingAt(state,site.id);
     if (pairing) return <p>{pairing.until ? `Осталось ${formatDuration(Math.max(0,pairing.until - state.time))}` : 'Родители ещё в пути.'}</p>;
-    const parents = state.workers.map(item => ({value:item.id,label:item.name,sex:workerSex(item),disabled:!canParent(state,item)}));
+    const parents = state.workers.map(item => ({value:item.id,label:item.name,sex:workerSex(item),disabled:!availableForDevelopment(state,item)}));
     const male = parents.filter(item => item.sex === 'male');
     const female = parents.filter(item => item.sex === 'female');
     const eligible = rows => rows.some(item => !item.disabled);
@@ -340,15 +334,13 @@ function StationActions({ state, site, dispatch }) {
       {outcome?.id === site.id && <p role="status">{outcome.won ? 'Выигрыш +' : 'Проигрыш −'}{outcome.stake}</p>}</>;
   }
   if (!['trainer','wardrobe'].includes(site.kind)) return null;
-  if (training && site.kind === 'trainer') return <p>{training.name} · {STAT_INFO[training.train.stat].label} · {training.train.until ? `${Math.max(0,Math.ceil((training.train.until - state.time)/1000))} сек.` : 'идёт на площадку'}</p>;
+  const training = site.kind === 'trainer' && trainerStudent(state,site.id);
+  if (training) return <><p>{training.name}</p><TrainingStatus state={state} worker={training}/></>;
+  const workers = state.workers.map(candidate => ({value:candidate.id,label:candidate.name,
+    disabled:site.kind === 'trainer' && !availableForDevelopment(state,candidate)}));
   return <>
     <GameSelect label="Ёжик" value={workerId} options={workers} onChange={setWorker}/>
-    {site.kind === 'trainer' && <>
-      <GameSelect label="Курс" value={stat} options={options(Object.entries(STAT_INFO).map(([key,data]) => [key,`${data.label}${worker ? ` · ${worker.stats[key]}` : ''}`]))} onChange={setStat}/>
-      {quote && <p>{quote.available ? `${Math.ceil(quote.duration/1000)} сек.${quote.materials ? ` · ${quote.materials} пайков` : ''}` : 'Нужны сложные курсы или достигнут максимум.'}</p>}
-      <button type="button" className="pixel-button" disabled={!quote?.available || busy(worker) || stockCount(state,'provisions') < quote.materials}
-        onClick={() => dispatch('startTraining',{id:workerId,siteId:site.id,stat})}>Начать курс</button>
-    </>}
+    {site.kind === 'trainer' && <TrainingCourse key={workerId} state={state} worker={worker} site={site} dispatch={dispatch}/>}
     {site.kind === 'wardrobe' && (worker?.wardrobe ? <div className="research-actions wardrobe-choices">
       {worker.wardrobe.map((look,index) => <button key={index} className="pixel-button" type="button" aria-label={`Выбрать образ ${index+1}`}
         onClick={() => dispatch('applyWardrobe',{id:workerId,index})}><HedgeSprite hedge={{...worker,...look}}/></button>)}

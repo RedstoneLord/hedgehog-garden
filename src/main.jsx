@@ -382,6 +382,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
   }));
   const driving = new Set(riders.values());
   const exploring = new Set(state.exploration?.active.filter(trip => trip.phase === 'inside').flatMap(trip => trip.ids));
+  const insideHotel = new Set(state.pairingJobs?.filter(job => job.until > state.time).flatMap(job => [job.first,job.second]));
   const workingInside = new Map([
     ...state.industry.workshops.filter(site => site.batch?.workerId).map(site => [site.batch.workerId, site]),
     ...state.industry.mines.filter(site => site.mineAt && site.minerId).map(site => [site.minerId, site]),
@@ -435,7 +436,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
     ...(state.shelvesLevel > 0 ? [{ x: HOUSE.x + 63, y: HOUSE.y + 26, id: 'crate-rack', kind: 'crate-rack', level: state.shelvesLevel }] : []),
     ...(state.upgrades.includes('pantry') ? [{ ...STOREHOUSE, id: 'storage', kind: 'storage' }] : []),
     ...state.jobs.filter(job => job.kind === 'manual').map(job => ({ ...job.carrier, motion:renderPath(job.carrier), id: `courier-${job.id}`, kind: 'manual', level: orchardsById[job.orchardId]?.basketLevel })),
-    ...state.workers.filter(worker => !exploring.has(worker.id) && !driving.has(worker.id)
+    ...state.workers.filter(worker => !exploring.has(worker.id) && !driving.has(worker.id) && !insideHotel.has(worker.id)
       && (!workingInside.has(worker.id) || distance(worker, workingInside.get(worker.id)) >= 28))
       .map(item => ({ ...item, motion:renderPath(item), kind: 'worker' })),
   ];

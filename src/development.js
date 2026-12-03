@@ -52,14 +52,16 @@ const busy = (state, worker) => worker.expeditionId || worker.freight || state.j
   || state.industry.tractors.some(({trip}) => trip?.driverId === worker.id) || worker.industryCargo || worker.fuelCan || worker.powerCargo;
 const present = (state, id) => state.workers.find(worker => worker.id === id);
 const validSite = (state, id, kind) => researchSite(state,id)?.kind === kind;
-export const canParent = (state, worker) => Boolean(worker && !worker.train && !worker.pairing && !worker.retirePending && !busy(state,worker));
+export const availableForDevelopment = (state, worker) =>
+  Boolean(worker && !worker.train && !worker.pairing && !worker.retirePending && !busy(state,worker));
+export const trainerStudent = (state, siteId) => state.workers.find(worker => worker.train?.siteId === siteId);
 export const pairingAt = (state, id) => state.pairingJobs?.find(job => job.siteId === id);
 export const pairingInProgress = (state, id) => pairingAt(state,id)?.until > state.time;
 export const developmentActions = {
   startTraining(state, { id, siteId, stat }) {
     const worker = present(state,id);
-    if (!Object.hasOwn(DEFAULT_STATS,stat) || !worker || worker.retirePending || worker.train || worker.pairing
-      || !validSite(state,siteId,'trainer') || state.workers.some(other => other.train?.siteId === siteId) || busy(state,worker)) return false;
+    if (!Object.hasOwn(DEFAULT_STATS,stat) || !availableForDevelopment(state,worker)
+      || !validSite(state,siteId,'trainer') || trainerStudent(state,siteId)) return false;
     const quote = trainingCost(state,worker,stat);
     if (!quote.available || stockCount(state,'provisions') < quote.materials) return false;
     adjustStock(state,'provisions',-quote.materials);
@@ -70,7 +72,7 @@ export const developmentActions = {
   },
   startPairing(state, { siteId, first, second }) {
     const a = present(state,first), b = present(state,second);
-    if (!validSite(state,siteId,'mating') || !canParent(state,a) || !canParent(state,b) || workerSex(a) === workerSex(b)
+    if (!validSite(state,siteId,'mating') || !availableForDevelopment(state,a) || !availableForDevelopment(state,b) || workerSex(a) === workerSex(b)
       || state.workers.length + reservedHousing(state) >= housingCapacity(state)
       || stockCount(state,'provisions') < development.pairingProvisions || pairingAt(state,siteId)) return false;
     adjustStock(state,'provisions',-development.pairingProvisions);
