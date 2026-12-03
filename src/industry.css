@@ -160,6 +160,11 @@
 @keyframes chimney-smoke { 0% { opacity: .85; } 100% { opacity: 0; transform: translate(4px, -7px); } }
 .plant-preview.industry-ghost { width: 130px; z-index: 6500; }
 .built-roads { position: absolute; pointer-events: none; overflow: visible; }
+.map-effect-range { --range-color: #fff0c1; fill: var(--range-color); fill-opacity: .055; stroke: var(--range-color); stroke-opacity: .62; stroke-width: calc(1.25px * var(--receipt-scale)); stroke-dasharray: calc(4px * var(--receipt-scale)); }
+.map-effect-range[data-effect='water'] { --range-color: #a2edee; }
+.map-effect-range[data-effect='power'] { --range-color: #d7ed95; }
+.map-effect-range[data-effect='wire'] { --range-color: #d7ed95; fill-opacity: 0; stroke-opacity: .4; }
+.map-effect-range[data-invalid='true'] { --range-color: #ffc09f; }
 .built-roads :is(.road-edge,.road-fill,.road-grain) { fill:none; stroke-linecap:square; stroke-linejoin:bevel; }
 .built-roads .road-edge { stroke:#93845c; stroke-width:39; }
 .built-roads .road-fill { stroke:#b5a071; stroke-width:29; }

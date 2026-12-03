@@ -14,6 +14,7 @@
 .challenge-desk { max-width: 680px; }
 .challenge-question { background: #292035; padding: 16px; border: 1px solid #846b8f; text-align: center; font-size: clamp(21px, 4vw, 38px); }
 .wardrobe-choices .hedge-sprite { width: 60px; }
+.wardrobe-look { flex-direction: column; max-width: 115px; }
 .scientist-card header { display: grid; grid-template-columns: 70px 1fr; gap: 10px; align-items: start; }
 .scientist-portrait { aspect-ratio: 1; background: #241d2b; border: 2px solid #c49663; }
 .scientist-portrait svg { width:100%; height:100%; }
@@ -24,7 +25,6 @@
 .scientist-marker { position:absolute; left:50%; top: -24px; padding: 2px 7px; translate: -50%; background: #512e43; color: #ffd978; border: 2px solid #e5a45e; line-height: 1; font-size: 24px; }
 .research-item .basket-label { white-space: nowrap; }
 .research-wire { stroke:#392938; stroke-width:5; opacity:.85; }
-.research-range { fill:#8dd5cf24; stroke:#b6eed4; stroke-width:3; stroke-dasharray:8 8; }
 .lodge-row,.preset-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-block:5px; }
 .perk-reveal { position:fixed; z-index:99999; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:12px; padding:16px; color:#fff0b8; background:radial-gradient(ellipse at 50% 38%,#695454ce 0 8%,#181220ef 29%,#080811fa 70%); animation:reveal-darken .65s both; }
 .perk-reveal h2 { margin:0; max-width:80vw; font-size:clamp(18px,4.6vw,48px); animation:reveal-text 1.8s steps(32) both; }

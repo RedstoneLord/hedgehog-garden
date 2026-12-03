@@ -1,4 +1,4 @@
-import { INDUSTRY_BALANCE } from './config.js';
+import { INDUSTRY_BALANCE, POWER_BALANCE } from './config.js';
 import { estateMapAreas, estateMapSites, visibleEstateLinks } from './estate-map.js';
 import landscape from './pixel-landscape.png?inline';
 import { SCIENTIST_GOODS, scientistDeliveryStatus, scientistStall } from './commission.js';
@@ -60,6 +60,21 @@ function WarehouseUpgrades({ state, site, dispatch }) {
       {item.name} · {site.extras?.[key] ? 'Готово' : <Money amount={item.cost}/>}
     </button>
   </section>)}</div>;
+}
+
+function FactoryDrive({ state, site, send }) {
+  const connected = site.electric && powerNetworks(state).some(net => net.consumers.includes(site));
+  const needsPower = site.batch?.method === 'factory' || site.automatic !== false && canCraft(state,site,site.recipe);
+  return <div className="industry-buttons">
+    <p>{!site.electric ? 'Фабрика работает на топливе.'
+      : !connected ? 'Вне зоны сети. Поставь рядом столб или источник питания.'
+      : needsPower ? `Питание от сети · ${Math.round((site.power ?? 0)*100)}% · Потребление ${POWER_BALANCE.electricFactoryDemand} ед.`
+      : 'Подключена к сети · Ожидает автоматическую партию'}</p>
+    <button type="button" className="pixel-button mini" disabled={Boolean(site.batch)} onClick={() => send('retrofitFactory')}>
+      {site.electric ? 'Вернуть топливный привод' : 'Перейти на электричество'}
+    </button>
+    {site.batch && <small>Чтобы сменить привод, останови смену и дождись готовности партии.</small>}
+  </div>;
 }
 
 function Workshop({ site, state, send }) {
@@ -134,11 +149,7 @@ function Workshop({ site, state, send }) {
     </div>}
     {site.level === 2 && !factoryReady(site) && <p>Для фабрики купи скорость, партию и склад мастерской.</p>}
     {site.level === 3 && <p>Ловкий ёжик ускоряет партию, а подходящие перки могут увеличить выпуск. Работа для него — «Настраивать фабрику».</p>}
-    {site.level === 3 && hasResearch(state,'retrofit') && <div className="industry-buttons">
-      <p>{site.electric ? `Питание от сети · ${Math.round((site.power ?? 0)*100)}%` : 'Фабрика работает на топливе.'}</p>
-      <button type="button" className="pixel-button mini" disabled={Boolean(site.batch)} onClick={() => send('retrofitFactory')}>
-        {site.electric ? 'Вернуть топливный привод' : 'Перейти на электричество'}
-      </button></div>}
+    {site.level === 3 && hasResearch(state,'retrofit') && <FactoryDrive state={state} site={site} send={send}/>}
     <StationUpgrades site={site} state={state} send={send}/>
   </>;
 }
@@ -427,9 +438,11 @@ export function IndustryScreen({ state, dispatch, initialSite, initialTab, onClo
             const staff = state.workers.some(worker => worker.siteId === site.id);
             return <button className="pixel-button" type="button" key={site.id} onClick={() => { setExpanded(site.id); setTab('stations'); }}>
               <span><Glyph name={staff || site.level === 3 || site.riverMill ? 'check' : 'pin'}/> {industryStationName(site)} {site.number}</span>
-              <small>{site.batch || site.trip || site.refineAt || site.mineAt ? 'В работе' : site.automatic === false ? 'На паузе'
-                : (site.level === 3 || site.kind === 'tractor') && !stockCount(state, 'fuel') ? 'Нужно топливо'
+              <small>{site.electric && site.batch?.method === 'factory' && !site.power ? 'Ждёт электричество'
+                : site.batch || site.trip || site.refineAt || site.mineAt ? 'В работе' : site.automatic === false ? 'На паузе'
+                : !site.electric && (site.level === 3 || site.kind === 'tractor') && !stockCount(state, 'fuel') ? 'Нужно топливо'
                 : !staff && site.level !== 3 ? 'Нужен ёжик' : site.kind === 'workshop' && !canCraft(state, site, site.recipe) ? 'Нужны ингредиенты'
+                : site.electric && !site.power ? 'Ждёт электричество'
                 : site.kind === 'mine' && site.fuel > 0 ? 'Топливо ждёт вывоза' : site.kind === 'tractor' ? 'Нет подходящего груза или маршрута' : 'Ожидает'}</small>
             </button>;
           })}</div>

@@ -6,6 +6,7 @@ import { movementPerks, perkEffect, PERKS, rollPerk, workerPerks } from './perks
 import { hasResearch, researchSite } from './research.js';
 import { distance, followRoute } from './routes.js';
 import { workerSex } from './hedgehog-sex.js';
+import { rollHedgehogVariant } from './hedgehog-look.js';
 
 const stats = Object.keys(DEFAULT_STATS);
 const bounded = value => Math.max(development.minStat, Math.min(development.maxStat, Math.round(value)));
@@ -40,11 +41,15 @@ export function chooseOffspring(state, first, second) {
     const perk = rollPerk(draw(state)*PERK_WEIGHT_TOTAL,draw(state));
     if (!perks.includes(perk)) perks.push(perk);
   }
-  const parent = draw(state) < .5 ? first : second;
+  const parents = [first,second];
+  const variant = rollHedgehogVariant(draw(state),development.coatVariantMutationChance);
+  const quills = variant ?? (draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : pick(state,parents).quills);
+  const skin = variant ?? (draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : pick(state,parents).skin);
+  const tipParent = pick(state,parents);
+  const tips = variant ?? tipParent.quillTips ?? tipParent.quills;
   return { stats:result, originalStats:{...result}, perks, perk:null,
-    quills: draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : parent.quills,
-    skin: draw(state) < development.colorMutationChance ? Math.floor(draw(state)*colors) : parent.skin,
-    hat: draw(state) < development.hatMutationChance ? pick(state,hats) : parent.hat };
+    quills, skin, ...(tips === quills ? {} : {quillTips:tips}),
+    hat: draw(state) < development.hatMutationChance ? pick(state,hats) : pick(state,parents).hat };
 }
 export const reservedHousing = state => (state.pairingJobs ?? []).length;
 const busy = (state, worker) => worker.expeditionId || worker.freight || state.jobs.some(job => job.workers.includes(worker.id))
@@ -88,10 +93,11 @@ export const developmentActions = {
     if (!worker || !validSite(state,siteId,'wardrobe') || worker.wardrobe || state.trade.coins < development.wardrobePrice) return false;
     state.trade.coins -= development.wardrobePrice;
     const looks = [];
-    const seen = new Set([`${worker.quills}/${worker.skin}/${worker.hat}`]);
+    const seen = new Set([`${worker.quills}/${worker.skin}/${worker.quillTips ?? worker.quills}/${worker.hat}`]);
     while (looks.length < development.wardrobePreviews) {
-      const look = { quills:Math.floor(draw(state)*colors), skin:Math.floor(draw(state)*colors), hat:pick(state,hats) };
-      const key = `${look.quills}/${look.skin}/${look.hat}`;
+      const variant = rollHedgehogVariant(draw(state),development.wardrobeVariantChance);
+      const look = { quills:variant ?? Math.floor(draw(state)*colors), skin:variant ?? Math.floor(draw(state)*colors), hat:pick(state,hats) };
+      const key = `${look.quills}/${look.skin}/${look.quills}/${look.hat}`;
       if (!seen.has(key)) { seen.add(key); looks.push(look); }
     }
     worker.wardrobe = looks;
@@ -100,7 +106,10 @@ export const developmentActions = {
   applyWardrobe(state, { id, index }) {
     const worker = present(state,id);
     if (!worker?.wardrobe || !Number.isInteger(index) || index < -1 || index >= worker.wardrobe.length) return false;
-    if (index >= 0) Object.assign(worker,worker.wardrobe[index]);
+    if (index >= 0) {
+      Object.assign(worker,worker.wardrobe[index]);
+      delete worker.quillTips;
+    }
     delete worker.wardrobe;
     return true;
   },

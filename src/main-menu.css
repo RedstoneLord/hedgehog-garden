@@ -1,6 +1,5 @@
 .game-layer[inert] { visibility: hidden; }
-.game-menu-toggle { position: absolute; top: 0; left: 0; }
-.mobile-tools, .hud-compact-amount { display: none; }
+.mobile-tools { display: none; }
 
 .main-menu {
   position: fixed;
@@ -192,10 +191,8 @@
 .menu-stats dd { margin: 0; color: #f6ca83; overflow-wrap: anywhere; }
 
 @media (max-width: 799px) {
-  .hud { grid-template-columns: 44px minmax(0,1fr); align-items: center; }
-  .hud .game-menu-toggle, .hud .hud-actions, .hud .resource.production, .hud .hud-level, .hud-points-unit, .hud-full-amount { display: none; }
-  .hud .resources { min-width: 0; justify-content: center; gap: 1px; }
-  .hud-compact-amount { display: inline; }
+  .hud { grid-template-columns: 44px minmax(0,1fr); }
+  .hud .game-menu-toggle, .hud .hud-actions, .hud .resource.production { display: none; }
   .mobile-tools { display: block; position: relative; z-index: 1; }
   .mobile-tools > summary { width: 42px; min-height: 42px; list-style: none; cursor: pointer; }
   .mobile-tools > summary::-webkit-details-marker { display:none; }

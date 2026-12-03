@@ -4,9 +4,11 @@ import { act, advance, importGame, newGame, rerollPrice, workerWorkplace } from 
 import { adjustStock, recipeUnlocked, stockCount } from '../src/industry.js';
 import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, SCIENTIST_TARGET, scientistDeliveryStatus, scientistReady, scientistStall } from '../src/commission.js';
 import { advanceResearch, powerNetworks, researchActions, researchBlocked, researchBuildSite, researchCooldown, researchProgress, researchQuote, researchRemaining } from '../src/research.js';
+import { visibleResearchProjects } from '../src/discovery-copy.js';
 import { COAL_SITES, EXPEDITION_CROPS, GOODS, INDUSTRY_BALANCE, LANDMARKS, MINERAL_SUPPLY, POWER_BALANCE, PROJECTS, RECIPES, RESEARCH_REWARDS } from '../src/config.js';
 import { makeResearchChallenge } from '../src/research-challenges.js';
-import { RETIRE_WINDOW } from '../src/development.js';
+import { chooseOffspring, RETIRE_WINDOW } from '../src/development.js';
+import { hedgehogLookLabel } from '../src/hedgehog-look.js';
 import { uniqueWork, workerPerks } from '../src/perks.js';
 
 function established() {
@@ -251,6 +253,36 @@ test('powered watering uses the expanded radius and widens again when researched
   assert.deepEqual(watered,[0,1]);
 });
 
+test('the retrofit project unlocks batches powered by the grid instead of local fuel', () => {
+  let state = withResearch();
+  state.research = {projects:['electricity'],sites:[]};
+  const projectVisible = state => visibleResearchProjects(state).some(([id]) => id === 'retrofit');
+  assert.equal(projectVisible(state),false);
+  const shop = {id:'workshop:400',kind:'workshop',number:1,level:3,x:1160,y:1250,recipe:'slices',
+    inputs:{apples:12},output:{},improvements:{}};
+  state.industry.workshops.push(shop);
+  assert.equal(projectVisible(state),false);
+  assert.equal(act(state,'retrofitFactory',{id:shop.id}),state);
+
+  state.research.projects.push('factoryEfficiency','irrigation','fieldKitchen','rootPreserves');
+  assert.equal(projectVisible(state),true);
+  state.research.projects.push('retrofit');
+  state = act(state,'retrofitFactory',{id:shop.id});
+  assert.equal(state.industry.workshops[0].electric,true);
+  state = advance(state,85);
+  assert.equal(state.industry.workshops[0].batch ?? null,null);
+
+  state.research.sites.push({id:'research:400',kind:'wheel',x:1200,y:1250});
+  state = advance(state,85);
+  const starting = state.industry.workshops[0].batch.until;
+  assert.equal(state.industry.workshops[0].power,7 / POWER_BALANCE.electricFactoryDemand);
+  state = advance(state,1000);
+  assert.ok(state.industry.workshops[0].batch.until > starting);
+  state = advance(state,8_000);
+  assert.equal(state.industry.workshops[0].output.slices,RECIPES.slices.amount);
+  assert.equal(state.industry.workshops[0].inputs.fuel ?? 0,0);
+});
+
 test('idle generators keep fuel, loaded networks distribute shortages equally, and networks stay independent', () => {
   const state = withResearch();
   state.research = {rp:0,projects:['irrigation','electricity'],sites:[
@@ -415,6 +447,8 @@ test('offspring are rolled once, reserve housing, and retain valid stats and per
   assert.equal(act(state,'startPairing',{siteId:site.id,first,second}),state);
   assert.equal(stockCount(state,'provisions'),10);
   state.workers[1].sex = 'female';
+  Object.assign(state.workers[0],{quills:'albino',skin:'albino'});
+  Object.assign(state.workers[1],{quills:'aurora',skin:'aurora',quillTips:'starfall'});
   state = act(state,'startPairing',{siteId:site.id,first,second});
   assert.equal(state.pairingJobs.length,1);
   const expected = state.pairingJobs[0].result;
@@ -426,7 +460,40 @@ test('offspring are rolled once, reserve housing, and retain valid stats and per
   assert.deepEqual(workerPerks(child),expected.perks);
   assert.ok(['male','female'].includes(expected.sex));
   assert.equal(child.sex,expected.sex);
+  assert.equal(child.quills,expected.quills);
+  assert.equal(child.skin,expected.skin);
+  assert.equal(child.quillTips,expected.quillTips);
   assert.ok(Object.values(child.stats).every(value => value >= 1 && value <= 20));
+});
+
+test('offspring can inherit the coat, face and tip colors from different parents', () => {
+  const { workers:[worker] } = withResearch();
+  const first = { ...worker, quills:'aurora', skin:'aurora', quillTips:'starfall' };
+  const second = { ...worker, quills:'albino', skin:'albino' };
+  const children = Array.from({length:48},(_,index) =>
+    chooseOffspring({random:Math.imul(index,2654435761) >>> 0},first,second));
+  const mixed = children.find(child => child.quills === 'aurora' && child.skin === 'albino' && child.quillTips === 'starfall');
+  assert.ok(mixed);
+  assert.equal(hedgehogLookLabel(mixed),'Смешанный окрас');
+  assert.ok(children.some(child => hedgehogLookLabel(child) === 'Альбинос'));
+});
+
+test('a wardrobe preview can apply a named color to a mixed-coat worker after reload', () => {
+  let state = withResearch();
+  state.research = {projects:['wardrobe'],progress:{},sites:[{id:'research:90',kind:'wardrobe',x:1160,y:1250}]};
+  const worker = state.workers[0];
+  Object.assign(worker,{quills:'aurora',skin:'albino',quillTips:'starfall'});
+  state.random = 2835;
+  state = act(state,'previewWardrobe',{id:worker.id,siteId:'research:90'});
+  const chosen = state.workers[0].wardrobe.findIndex(look => hedgehogLookLabel(look));
+  assert.ok(chosen >= 0);
+  const expected = state.workers[0].wardrobe[chosen];
+  state = roundtrip(state);
+  assert.ok(state);
+  state = act(state,'applyWardrobe',{id:worker.id,index:chosen});
+  assert.equal(hedgehogLookLabel(state.workers[0]),hedgehogLookLabel(expected));
+  assert.equal(state.workers[0].quillTips,undefined);
+  assert.equal(state.workers[0].wardrobe,undefined);
 });
 
 test('legacy hedgehogs keep a stable sex after migrating, and old bookings still finish', () => {

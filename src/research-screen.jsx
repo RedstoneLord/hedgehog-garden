@@ -12,6 +12,7 @@ import { SCIENTIST_GOODS, SCIENTIST_PRICE, researchUnlocked, scientistDeliverySt
 import { availableForDevelopment, pairingAt, pairingInProgress, reservedHousing, trainerStudent } from './development.js';
 import { workerSex } from './hedgehog-sex.js';
 import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
+import { hedgehogLookLabel } from './hedgehog-look.js';
 import { discoveredGoods, GOODS, RECIPES, stockCount, housingCapacity } from './industry.js';
 import { TrainingCourse, TrainingStatus } from './training-course.jsx';
 import { chargeCapacity, fuelCapacity, FUELS, hasResearch, powerNetworks, PROJECTS, RESEARCH_BRANCHES, RESEARCH_BUILDINGS, researchAvailable, researchBlocked, researchCooldown, researchProgress, researchQuote, researchRemaining, researchSite, researchSites, stationLabel } from './research.js';
@@ -108,7 +109,8 @@ function ResearchCatalog({ state, projects, selected, select, inspect }) {
           return <button type="button" key={id} className="research-project" data-branch={branch} data-active={active}
             aria-pressed={selected === id} onClick={() => inspect(id)}>
             <ProjectIcon project={id}/><span><strong>{data[0]}</strong>
-              <small>{done ? 'Изучено' : active ? 'В работе' : progress.points > 0 || progress.time > 0 ? 'Приостановлено' : 'Доступно'}</small>
+              <small>{done ? 'Изучено' : active ? 'В работе' : progress.points > 0 || progress.time > 0 ? 'Приостановлено'
+                : researchAvailable(state,id) ? 'Доступно' : 'Требует подготовки'}</small>
             </span>{done && <Glyph name="check"/>}
           </button>;
         })}
@@ -132,8 +134,8 @@ function ProjectDetails({ state, projects, selected, select, dispatch, onManual,
     <p>{description}</p>
     {requires.length > 0 && <div className="project-requirements">
       <strong>Требует</strong>
-      <div>{requires.map(key => <button key={key} type="button" className="pixel-button mini"
-        onClick={() => select(key)}><Glyph name="check"/>{PROJECTS[key][0]}</button>)}</div>
+      <div>{requires.map(key => <button key={key} type="button" className="pixel-button mini" disabled={!projects.some(([id]) => id === key)}
+        onClick={() => select(key)}><Glyph name={hasResearch(state,key) ? 'check' : 'lock'}/>{PROJECTS[key][0]}</button>)}</div>
     </div>}
     {done ? <p className="project-complete"><Glyph name="check"/> Изучено</p> : <>
       <ProjectProgress state={state} project={selected}/>
@@ -342,8 +344,14 @@ function StationActions({ state, site, dispatch }) {
     <GameSelect label="Ёжик" value={workerId} options={workers} onChange={setWorker}/>
     {site.kind === 'trainer' && <TrainingCourse key={workerId} state={state} worker={worker} site={site} dispatch={dispatch}/>}
     {site.kind === 'wardrobe' && (worker?.wardrobe ? <div className="research-actions wardrobe-choices">
-      {worker.wardrobe.map((look,index) => <button key={index} className="pixel-button" type="button" aria-label={`Выбрать образ ${index+1}`}
-        onClick={() => dispatch('applyWardrobe',{id:workerId,index})}><HedgeSprite hedge={{...worker,...look}}/></button>)}
+      {worker.wardrobe.map((look,index) => {
+        const label = hedgehogLookLabel(look);
+        return <button key={index} className="pixel-button wardrobe-look" type="button"
+          aria-label={label ? `Выбрать образ ${index+1} · ${label}` : `Выбрать образ ${index+1}`}
+          onClick={() => dispatch('applyWardrobe',{id:workerId,index})}>
+          <HedgeSprite hedge={{...worker,...look,quillTips:undefined}}/>{label && <small>{label}</small>}
+        </button>;
+      })}
       <button className="pixel-button" type="button" onClick={() => dispatch('applyWardrobe',{id:workerId,index:-1})}>Оставить прежний образ</button>
     </div> : <button className="pixel-button" type="button" disabled={!worker || state.trade.coins < WORKER_DEVELOPMENT.wardrobePrice}
       onClick={() => dispatch('previewWardrobe',{id:workerId,siteId:site.id})}>Новые образы ({WORKER_DEVELOPMENT.wardrobePreviews}) · {WORKER_DEVELOPMENT.wardrobePrice} монет</button>)}

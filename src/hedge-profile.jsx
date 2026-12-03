@@ -20,6 +20,7 @@ import { Tooltip } from './tooltip.jsx';
 import { BerryBushArt, MarketStallArt } from './trade-art.jsx';
 import { stallById } from './trade.js';
 import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
+import { hedgehogLookLabel } from './hedgehog-look.js';
 
 const marketJob = role => role === 'restock' || role === 'vendor';
 const freeRoaming = role => role === 'scout' || role === 'forage';
@@ -149,6 +150,7 @@ function ProfileTraining({ state, worker, dispatch }) {
 
 export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
   const stats = workerCharacteristics(state, worker);
+  const look = hedgehogLookLabel(worker);
   const perks = workerPerks(worker);
   const places = workplaces(state);
   const jobs = availablePerkJobs(state,places);
@@ -162,7 +164,8 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign }) {
         <HedgeSprite hedge={{ ...worker, left: false }} sleeping={stats.sleeping}/>
       </div>
       <figcaption className="portrait-caption">
-        <span><strong>{label}</strong><small>{workerActivity(state, worker)}{stats.sleeping && <SleepLetters/>}</small></span>
+        <span><strong>{label}</strong><small>{workerActivity(state, worker)}{stats.sleeping && <SleepLetters/>}</small>
+          {look && <small className="hedgehog-look-label">{look}</small>}</span>
         <Tooltip label="Показать ёжика на карте"><button type="button" className="pixel-button mini square" onClick={onLocate}
           aria-label="Показать ёжика на карте"><Glyph name="center"/></button></Tooltip>
       </figcaption>

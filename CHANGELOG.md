@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2.2 — Bright Ideas
+
+- Fixed overlapping resource counters and action buttons on phones and desktops. The counter positions stay fixed as totals change and the menu opens.
+- Electric factories show their connection and power status. Find «Электропривод» in the research tree.
+- Hover, tap or focus an object to see a faint outline of its effect range. Placement previews use the same outlines.
+- Added ten named hedgehog coats, including albino, Northern Lights, and Starfall. Offspring can inherit different colors for their quills, quill tips, and face.
+
+See the [0.9.2.2 release notes](versions/0.9.2.2/RELEASE.md).
+
 ## 0.9.2.1 — Bright Ideas
 
 - Retraced both hedgehog sprites from design panel 8, restoring the jagged quill silhouette, distinct patches of gold and dark brown, and the original face proportions.

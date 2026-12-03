@@ -4,6 +4,7 @@ import { PERK_WEIGHT_TOTAL, ORCHARD_BALANCE as orchardBalance, RECRUITMENT, STAR
   COMMON_HEDGEHOG_NAMES as commonNames, RARE_HEDGEHOG_NAMES as rareNames, HEDGE_NAME_LIMIT } from './config.js';
 import { recordEstateWalks, restoreEstateWalks } from './estate-map.js';
 import { advanceDialogue } from './hedge-dialogue.js';
+import { rollHedgehogVariant } from './hedgehog-look.js';
 import { workerSex } from './hedgehog-sex.js';
 import { advanceDevelopment, developmentActions, expireLodge, reservedHousing } from './development.js';
 import { advanceScientist, scientistActions, validScientist } from './commission.js';
@@ -234,6 +235,8 @@ function generateWorker(state, orchard = state.orchards[0]) {
     stats: Object.fromEntries(Object.keys(DEFAULT_STATS).map(id => [id, RECRUITMENT.statBase + Math.floor(random(state) * RECRUITMENT.statRollSize) + Math.floor(random(state) * RECRUITMENT.statRollSize)])),
   };
   worker.sex = state.random >>> 31 ? 'male' : 'female';
+  const variant = rollHedgehogVariant(random(state),RECRUITMENT.coatVariantChance);
+  if (variant) worker.quills = worker.skin = variant;
   worker.stamina = staminaLimit(state, worker);
   state.workers.push(worker);
   return worker;

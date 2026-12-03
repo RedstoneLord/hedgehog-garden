@@ -6,6 +6,7 @@ import {
 } from '../src/game.js';
 import { beginnerTask } from '../src/tutorial.js';
 import { advanceDialogue } from '../src/hedge-dialogue.js';
+import { HEDGEHOG_VARIANTS } from '../src/config.js';
 import { OLD_MAP_OFFSET, terrainKind } from '../src/terrain.js';
 import { basketLimit, DEFAULT_STATS, EAST_ORCHARD, fruitCount, GARDEN_RATES, HOUSE, SHOP, shopPrice, SPRINKLER_LIMIT, sprinklerPrice, VARIETIES } from '../src/orchard.js';
 import { distance, findRoute, followRoute, renderPath } from '../src/routes.js';
@@ -188,6 +189,22 @@ test('perks, hats, unusual colors, and unusual names are independently rare', ()
   }
   assert.ok(visiblyDistinct > 0);
   for (const [name, count] of Object.entries(rarity)) assert.ok(count >= 22 && count <= 103, `${name}: ${count}/1200`);
+});
+
+test('named recruit coats can be hired and persist in a save', () => {
+  const offers = Object.entries(HEDGEHOG_VARIANTS);
+  const labelsSeen = new Set();
+  for (let index = 1; index <= 1500 && labelsSeen.size < offers.length; index++) {
+    let game = act({ ...newGame(Math.imul(index,2654435761)), apples:100_000 },'unlock');
+    game = act(game,'previewRecruit');
+    const offer = game.recruitOffer;
+    if (!Object.hasOwn(HEDGEHOG_VARIANTS,offer.quills) || labelsSeen.has(offer.quills)) continue;
+    assert.equal(offer.quills,offer.skin);
+    game = act(game,'recruit');
+    assert.deepEqual(restoreGame(JSON.stringify(game)).workers.at(-1),game.workers.at(-1));
+    labelsSeen.add(offer.quills);
+  }
+  assert.deepEqual(labelsSeen,new Set(Object.keys(HEDGEHOG_VARIANTS)));
 });
 
 test('a picker follows the relocated basket, and the player receives nothing at the orchard', () => {

@@ -158,7 +158,43 @@ export const RECRUITMENT = {
   // The starter and first hire are outside the growth-step count. The taper starts with hedgehog 26.
   hireTaperStart:23, hireTaperSteps:5, hireTaperReduction:.04, rerollPriceRate:.1, rerollSpendRate:.5, seedSatchelRate:.8,
   rareNameChance:.06, rareQuillChance:.05, rareSkinChance:.045, hatChance:.045,
+  coatVariantChance:.20,
   ordinaryColors:5, rareColors:3, poses:3, hats:['berry','leaf','acorn'], statBase:1, statRollSize:5, defaultStat:5,
+};
+
+// Named coats use stable keys in saves. Each palette lists the outline, five
+// quill tones and the brightest tip, followed by a separate face palette.
+export const HEDGEHOG_VARIANTS = {
+  honey: { label:'Медовый', weight:22,
+    quills:['#432922','#674023','#8e5a29','#b37430','#ce9541','#f2bf57','#ffe18b'],
+    skin:['#f3d09a','#ffe5b8','#e3b67c','#bc8858','#e89271'] },
+  birch: { label:'Берёзовый', weight:19,
+    quills:['#34313b','#4a454e','#6d6770','#8c8790','#aca6a5','#d5cbc0','#f4e3cd'],
+    skin:['#ded0bc','#f4e5cf','#c7ac99','#aa8a80','#c68784'] },
+  rowan: { label:'Рябиновый', weight:17,
+    quills:['#411d25','#66252f','#88313a','#ae4143','#c65540','#ed7450','#ffa96a'],
+    skin:['#e6b396','#ffd1af','#d3987a','#ad6d60','#ee8371'] },
+  smoke: { label:'Дымчатый', weight:14,
+    quills:['#1e202b','#30313d','#454452','#615f6a','#777681','#9997a0','#b9b8c5'],
+    skin:['#b8a49a','#d3c4b8','#987d79','#755d66','#bf817a'] },
+  moss: { label:'Мшистый', weight:10,
+    quills:['#21392f','#2a4d39','#39664a','#558153','#779747','#aac961','#d2e985'],
+    skin:['#cee0a6','#ecedba','#aac58e','#7c9f75','#d5a495'] },
+  plumFrost: { label:'Сливовый иней', weight:6,
+    quills:['#34203d','#4f2e52','#66365e','#855179','#a272a1','#c4a8d7','#f1e2fb'],
+    skin:['#e6c6d9','#f9dfef','#c89fbd','#a4749a','#e594aa'] },
+  albino: { label:'Альбинос', weight:5,
+    quills:['#805f70','#ae9099','#c9adb3','#dec4c6','#eedbda','#fff0e8','#fffdf4'],
+    skin:['#f8d9d4','#fff0e7','#edb8bc','#d294a1','#ed8da3'], eye:'#a63e59' },
+  aurora: { label:'Северное сияние', weight:3,
+    quills:['#1d2240','#303458','#4d3d73','#475b85','#4a839b','#68d8bb','#d8ffd9'],
+    skin:['#a4ced0','#c9f3ea','#81a8ba','#5a829c','#d2a2db'] },
+  starfall: { label:'Звездопад', weight:2,
+    quills:['#1b192d','#24203c','#332d55','#4a3e68','#675275','#d49158','#ffe49a'],
+    skin:['#827995','#aaa0b5','#695d84','#4c4365','#dc9a9f'], eye:'#fff0af' },
+  mosaic: { label:'Мозаика', weight:2,
+    quills:['#382527','#673b2a','#9a6849','#e3c39b','#815f53','#c09276','#fff0cf'],
+    skin:['#ecc7a2','#f8dec0','#d3a789','#9b6b5b','#dc967f'] },
 };
 export const WORKER_BALANCE = {
   paceUpgrade:1.18, speedPerStat:.052, baseCarry:1, strengthPerCarry:3,
@@ -787,7 +823,7 @@ export const PROJECTS = {
   wind: ['Ветряная турбина', 'electrical', 4, ['battery'], 34, 2700, {fuel:95, copperWire:14, bushings:12}, 'Открывает генерацию на открытых участках.'],
   bearings: ['Надёжные подшипники', 'electrical', 3, ['metering'], 20, 1400, {coal:200, fuel:100}, 'Генератор дольше работает между поломками.'],
   factoryEfficiency: ['Экономная фабрика', 'industry', 2, ['electricity'], 14, 1050, {wheatRusks:30, fuel:45}, 'Фабрики делают партии на 15% быстрее.'],
-  retrofit: ['Электропривод', 'industry', 3, ['factoryEfficiency','rootPreserves'], 23, 1750, {coal:90, terminals:8, fuel:55}, 'Переводит выбранную фабрику на электричество.'],
+  retrofit: ['Электропривод', 'industry', 3, ['factoryEfficiency','rootPreserves'], 23, 1750, {coal:90, terminals:8, fuel:55}, 'Позволяет перевести фабрику на питание от сети. Автоматические партии больше не расходуют топливо фабрики. При нехватке мощности производство замедляется.'],
   modular: ['Сборный склад', 'industry', 3, ['factoryEfficiency'], 19, 1350, {bread:100, flour:175}, 'Увеличивает рабочие запасы станций.'],
   freight: ['Служба доставки', 'industry', 2, ['electricity'], 14, 1000, {bread:100, fuel:85}, 'Увеличивает грузоподъёмность тракторов.'],
   labExpansion: ['Расширение лаборатории', 'industry', 4, ['retrofit'], 34, 2800, {appleButter:28, tubes:10, fuel:65}, 'Ускоряет работу исследователей над выбранным проектом.'],
@@ -897,7 +933,8 @@ export const WORKER_DEVELOPMENT = {
   pairingProvisions:8, pairingMs:90_000,
   extremeStatChance:.0006, trainedStatShare:.5, statMutationChance:.28, statMutations:[-2,-1,1,2],
   rareUniqueInheritance:.0012, uniqueInheritance:.006, sharedPerkInheritance:.6, singlePerkInheritance:.28,
-  newPerkChance:.085, colorMutationChance:.18, hatMutationChance:.12, wardrobePrice:40, wardrobePreviews:3, stride:100, arrivalRange:8,
+  newPerkChance:.085, colorMutationChance:.18, coatVariantMutationChance:.04, hatMutationChance:.12,
+  wardrobePrice:40, wardrobePreviews:3, wardrobeVariantChance:.38, stride:100, arrivalRange:8,
 };
 
 export const RETIRE_WINDOW = 15 * 60 * 1000;

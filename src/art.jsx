@@ -4,6 +4,7 @@ import landscape from './pixel-landscape.png?inline';
 import ambient from './pixel-ambient.png?inline';
 import wind from './pixel-wind.png?inline';
 import { AMBIENT_FRAMES, fenceSegments, terrainKind, tintFoliage, WORLD } from './terrain.js';
+import { hedgehogVariant } from './hedgehog-look.js';
 
 export function pixelPaths(rows) {
   const paths = {};
@@ -210,9 +211,13 @@ const hats = {
 const hatPaths = Object.fromEntries(Object.entries(hats).map(([id, rows]) => [id, pixelPaths(rows)]));
 
 export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping = false, speaking = false, eyesClosed = false, className = '' }) {
-  const [O, D, B, C, Q, G, H] = quillColors[hedge.quills] ?? quillColors[0];
-  const [S, L, M, T, P] = skinColors[hedge.skin] ?? skinColors[0];
-  const color = { O, D, B, C, Q, G, H, S, L, M, T, P, E: '#0b1417' };
+  const coat = hedgehogVariant(hedge.quills)?.quills ?? quillColors[hedge.quills] ?? quillColors[0];
+  const tips = hedgehogVariant(hedge.quillTips)?.quills ?? quillColors[hedge.quillTips] ?? coat;
+  const face = hedgehogVariant(hedge.skin);
+  const [O, D, B, C, Q] = coat;
+  const [G, H] = tips.slice(-2);
+  const [S, L, M, T, P] = face?.skin ?? skinColors[hedge.skin] ?? skinColors[0];
+  const color = { O, D, B, C, Q, G, H, S, L, M, T, P, E: face?.eye ?? '#0b1417' };
   const pose = sleeping ? 'sleeping' : walking ? 'walking' : '';
   const form = hedge.sex === 'female' ? hedgeForms.female : hedgeForms.male;
   const pixels = sleeping || eyesClosed ? form.sleeping : hedge.pose === 1 ? form.hatched : form.resting;
