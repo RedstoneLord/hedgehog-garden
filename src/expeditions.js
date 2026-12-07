@@ -1,5 +1,5 @@
 import { EXPEDITION_BALANCE as rules, EXPEDITION_SALES, LANDMARKS, EXPEDITION_STORY_BEATS as storyBeats,
-  EXPEDITION_HISTORY_LIMIT as historyLimit, RARE_SIGHTINGS as sightings } from './config.js';
+  EXPEDITION_HISTORY_LIMIT as historyLimit, RARE_SIGHTINGS as sightings, RETROFIT_SAMPLES } from './config.js';
 import { adjustStock, GOODS, homeId, homesFor, homeStock, nearestHome, stockCount } from './industry.js';
 import { HOUSE, isFieldCrop } from './orchard.js';
 import { distance, followRoute, roadGap } from './routes.js';
@@ -98,6 +98,15 @@ export function spendExpeditionSeed(state, key) {
   return true;
 }
 export const hasDiscovery = (state, site) => state.exploration?.discoveries[site] === true;
+export function fieldSampleOptions(state,site) {
+  if (!hasResearch(state,'fieldLab') || !state.research.sites.some(item => item.kind === 'fieldLab')) return [];
+  return Object.entries(RETROFIT_SAMPLES).filter(([key,sample]) => sample.site === site
+    && !state.exploration?.retrofitSamples?.[key]);
+}
+export const retrofitSampleDiscount = (state,key) => state.exploration?.retrofitSamples?.[key] ? RETROFIT_SAMPLES[key].discount : 0;
+export function spendRetrofitSample(state,key) {
+  if (state.exploration?.retrofitSamples?.[key]) delete state.exploration.retrofitSamples[key];
+}
 export const DISCOVERY_USE = {
   ruin:'Грузовой крюк можно установить на складе.',
   mill:'Мастерскую у реки можно переделать в водяную мельницу.',
@@ -125,10 +134,11 @@ const busy = (state, worker) => worker.industryCargo || worker.fuelCan || worker
   || state.industry.tractors.some(tractor => tractor.trip?.driverId === worker.id);
 
 export const expeditionActions = {
-  sendExpedition(state, { site, ids }) {
+  sendExpedition(state, { site, ids, sample }) {
     const location = Object.hasOwn(LANDMARKS, site) && LANDMARKS[site];
     if (!location || !expeditionUnlocked(state,location) || !Array.isArray(ids)
-      || ids.length !== location.crew || new Set(ids).size !== ids.length) return false;
+      || ids.length !== location.crew || new Set(ids).size !== ids.length
+      || sample !== undefined && !fieldSampleOptions(state,site).some(([key]) => key === sample)) return false;
     const data = exploration(state);
     if (data.active.some(trip => trip.site === site)
       || Object.entries(location.provisions).some(([key, count]) => stockCount(state, key) < count)) return false;
@@ -139,6 +149,10 @@ export const expeditionActions = {
     for (const worker of workers) worker.expeditionId = id;
     const searchTime = location.event ? (data.sighting.until - state.time) / sightingInfo[location.event].duration : null;
     data.active.push({ id, site, ids, phase:'waiting', log:[{at:state.time,text:'Припасы собраны. Отряд закончит текущую работу перед выходом.'}], ...(searchTime === null ? {} : {searchTime:Math.min(1,searchTime)}) });
+    if (sample) {
+      data.active.at(-1).sample = sample;
+      addEntry(data.active.at(-1),state.time,`Задание полевой лаборатории: ${RETROFIT_SAMPLES[sample].label.toLowerCase()}.`);
+    }
     return true;
   },
   setExpeditionOrder(state, { site, ids, hours, reserve = 0, enabled }) {
@@ -269,6 +283,10 @@ function finishTrip(state, data, trip, workers, site) {
     for (const [item,amount] of Object.entries(loot.supplies)) adjustStock(state,item,amount,home);
     if (loot.seed) data.seedStock[loot.seed] = (data.seedStock[loot.seed] ?? 0)+rules.seedReward;
     if (loot.found) data.discoveries[trip.site] = true;
+    if (trip.sample) {
+      (data.retrofitSamples ??= {})[trip.sample] = true;
+      addEntry(trip,state.time,`Добыт образец: ${RETROFIT_SAMPLES[trip.sample].label.toLowerCase()}. Он удешевит модернизацию.`,'arrival');
+    }
     addEntry(trip,state.time,'Отряд дома. Находки оприходованы.','arrival');
   }
   for (const worker of workers) {
@@ -432,6 +450,7 @@ export function validExploration(state) {
   const data = state.exploration;
   if (data === undefined) return true;
   if (!data || !Array.isArray(data.active) || !data.seedStock || !data.discoveries || !data.reports || !data.orders
+    || data.retrofitSamples && Object.entries(data.retrofitSamples).some(([key,value]) => !Object.hasOwn(RETROFIT_SAMPLES,key) || value !== true)
     || !Array.isArray(data.seen) || data.history && Object.entries(data.history).some(([id,reports]) =>
       !Object.hasOwn(LANDMARKS,id) || !Array.isArray(reports) || reports.length > historyLimit
       || reports.some(report => !Array.isArray(report?.workers) || !validLog(report.log)))
@@ -446,7 +465,8 @@ export function validExploration(state) {
     if (!trip || !Object.hasOwn(LANDMARKS,trip.site) || !Array.isArray(trip.ids) || trip.ids.length !== LANDMARKS[trip.site].crew
       || new Set(trip.ids).size !== trip.ids.length || !['waiting','outbound','inside','return'].includes(trip.phase) || trip.ids.some(id => members.has(id)
         || !state.workers.some(worker => worker.id === id && worker.expeditionId === trip.id))) return false;
-    if (!validLog(trip.log)) return false;
+    if (!validLog(trip.log) || trip.sample !== undefined && (!Object.hasOwn(RETROFIT_SAMPLES,trip.sample)
+      || RETROFIT_SAMPLES[trip.sample].site !== trip.site)) return false;
     for (const id of trip.ids) members.add(id);
     if (trip.phase === 'waiting') continue;
     if (!Number.isFinite(trip.start) || trip.homes?.length !== trip.ids.length) return false;

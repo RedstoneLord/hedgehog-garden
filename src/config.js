@@ -346,7 +346,7 @@ export const PERKS_BY_TIER = [
   ], [
     ['cleanMix','Чистый замес','Забирает назад банку после каждой третьей партии с банками.','jam',{jarRecycle:3}],
     ['lightHitch','Лёгкая сцепка','Если склад близко и готовы две корзины, отвозит обе сразу.','fastBasket',{doubleBasket:1}],
-    ['preciseDock','Точный причал','Движется быстрее с грузом для скоро отправляющейся машины.','track',{dockUrgency:1.55}],
+    ['preciseDock','Точный причал','Быстрее выгружает товар перед ближайшим отправлением.','track',{dockUrgency:1.55}],
     ['oak', 'Дубовая выносливость', '+24 к запасу сил.', 'endurance', { stamina: 24 }],
     ['picker', 'Знаток спелости', 'На 30% меньше времени на сбор.', 'apple', { harvest: .7 }],
     ['hauler', 'Грузчик', '+3 плода за поход. Ходит на 10% медленнее.', 'basket', { carry: 3, speed: .9 }],
@@ -362,7 +362,7 @@ export const PERKS_BY_TIER = [
     ['sprint', 'Спринтер', '+50% скорости, запас сил меньше на 24.', 'speed', { speed: 1.5, stamina: -24 }],
     ['laden', 'Плечистый', '+4 плода за поход, сон на 20% дольше.', 'basket', { carry: 4, rest: 1.2 }],
   ], [
-    ['crewChief','Бригадир сбора','Ёжики рядом собирают больше урожая за подход.','hedge',{crew:3}],
+    ['crewChief','Бригадир сбора','Помогает соседям собрать больше и передать урожай по цепочке к корзине.','hedge',{crew:3}],
     ['shiftOwner','Хозяин смены','При нехватке сырья производит запасной товар из доступных ингредиентов.','table',{fallbackBatch:1}],
     ['transplantMaster','Мастер пересадки','После пересадки ближайшие растения созревают раньше.','graft',{replant:.56}],
     ['moon', 'Лунный сон', 'Спит вдвое меньше. Запас сил меньше на 14.', 'bed', { rest: .5, stamina: -14 }],
@@ -911,13 +911,13 @@ export const PROJECTS = {
   mentoring: ['Наставничество','workforce',3,['training'],28,1800,{bread:220,appleLeather:120,bushings:16},'Опытные ёжики ускоряют курсы других учеников.'],
   trainingSchedule: ['Учебное расписание','workforce',5,['advancedCourses','mentoring'],42,4300,{provisions:185,bread:400,bushings:35},'Планирует повторные курсы. Открывает случайные предложения новых перков по выбранному навыку.'],
   masterSchool: ['Школа мастеров','workforce',5,['trainingSchedule'],48,4900,{provisions:220,pearButter:180,tubes:45},'Позволяет принимать второго ученика на ту же площадку.'],
-  fieldLab: ['Полевая лаборатория','workforce',5,['labExpansion','seedNursery'],45,4500,{tubes:48,copperWire:50,mushrooms:90},'Открывает небольшую лабораторию у ферм и полевых находок.'],
+  fieldLab: ['Полевая лаборатория','workforce',5,['labExpansion','seedNursery'],45,4500,{tubes:48,copperWire:50,mushrooms:90},'Открывает лабораторию и задания экспедиций на образцы для модернизации.'],
   canteen: ['Столовая при доме','comfort',4,['comfort','recovery'],34,3000,{bread:285,pie:95,bushings:24},'Даёт полезную еду из запасов дома перед сном и выходом на работу.'],
   roadsideShelter: ['Дорожный приют','comfort',4,['lounge','freight'],36,3400,{bread:280,coal:320,copperWire:26},'Курьеры быстрее работают у приютов и складских въездов.'],
-  exhibition: ['Садовая выставка','leisure',4,['recreation','landscape'],39,3450,{apples:1500,berries:900,compote:280},'Четыре сорта рядом с лавкой повышают её привлекательность.'],
-  estateFair: ['Большая ярмарка','leisure',5,['exhibition','games','orchardDrinks'],46,4250,{pie:250,pearBerryDrink:110,berryCompote:190},'Открывает ярмарочный заказ с дополнительной оплатой.'],
+  exhibition: ['Садовая выставка','leisure',4,['recreation','landscape'],39,3450,{apples:1500,berries:900,compote:280},'Четыре спелых сорта рядом с лавкой позволяют пригласить жюри и выиграть кубок.'],
+  estateFair: ['Большая ярмарка','leisure',5,['exhibition','games','orchardDrinks'],46,4250,{pie:250,pearBerryDrink:110,berryCompote:190},'Ярмарка привлекает гостей и повышает оплату за готовые товары.'],
   outageForecast: ['Предупреждение простоев','shared',6,['robotNetwork','overloadProtection'],59,6400,{tubes:60,terminals:66,fuel:550},'Продлевает горизонт прогноза и повышает приоритет критической нехватки материалов.'],
-  transferNetwork: ['Умная пересадка грузов','shared',6,['robotNetwork','freightTerminals'],58,6900,{terminals:64,copperWire:60,bushings:64},'Роботы заранее учитывают ближайшие отправления. Грузовые станции получают приоритет перед рейсом.'],
+  transferNetwork: ['Умная пересадка грузов','shared',6,['robotNetwork','freightTerminals'],58,6900,{terminals:64,copperWire:60,bushings:64},'Роботы учитывают отправления. После срыва рейса заказ может перейти на более быструю свободную станцию.'],
   freightTerminals: ['Грузовые терминалы','industry',5,['freight','rootPreserves'],36,3600,
     {bread:420,bushings:25,terminals:20},'Открывает большие контракты и дополнительные площадки отгрузки.'],
   robotics: ['Роботы-помощники','industry',5,['freight','metering','rootPreserves'],34,14_000,{copperWire:20,bushings:16,terminals:20},'Открывает дата-центр и мятных роботов. Они сами берутся за рейсы и запоминают маршруты.'],
@@ -964,7 +964,7 @@ export const GRID_COVERAGE = 290;
 
 export const POWER_OUTPUT = { generator: 12, wheel: 7, turbine: 9 };
 
-export const POWER_CONSUMPTION = { lab: 5, fieldLab:4, pump: 4, lamp: 1, dataCenter: 8, robotCharger: 4 };
+export const POWER_CONSUMPTION = { lab: 5, fieldLab:4, pump: 4, lamp: 1, dataCenter: 8, robotCharger: 4, loadingYard:2 };
 
 export const BATTERY_CAPACITIES = { generator: 14, battery: 130 };
 
@@ -1004,6 +1004,7 @@ export const WORKER_DEVELOPMENT = {
 };
 
 export const ROBOTICS = {
+  assistedBatchFactor:.7, inCabDrain:.15,
   buildCoins:6800, buildGrowth:1.28, materials:{copperWire:12,bushings:8,terminals:4},
   capacity:[0,34,52,80], baskets:[0,1,2,3], pickupMs:[0,750,500,330], speed:[0,135,170,200],
   battery:100, newCharge:82, waterTank:5, harvestCargo:12, dockCoins:8900, dockParts:20, travelDrain:1.1, workDrain:.8, safeCharge:12, fullEnough:93, chargeRate:9,
@@ -1065,6 +1066,12 @@ export const LANDMARKS = {
 };
 
 export const EXPEDITION_STORY_BEATS = [.14,.36,.61,.83];
+export const RETROFIT_SAMPLES = {
+  rootstock:{site:'greenhouse',label:'Черенок для сильного подвоя',discount:1800},
+  glaze:{site:'greenhouse',label:'Образец стекла для теплицы',discount:300},
+  rows:{site:'cache',label:'Разметка посадочных рядов',discount:2000},
+  yard:{site:'mill',label:'Образец крепления сборочного двора',discount:1650},
+};
 
 export const EXPEDITION_HISTORY_LIMIT = 5;
 
@@ -1110,6 +1117,8 @@ export const RARE_SIGHTINGS = [
 ];
 
 export const CONTRACT_BALANCE = {
+  relayStride:150,
+  dockWorkMs:2500, dockRushMs:12_000,
   manualCargo:80, roadReach:90, bankReach:145, departureMs:{truckStop:180_000,riverPort:280_000},
   bayCoins:9700, bayBushings:35, baySpeed:1.65, approachMs:6500, heldDepartureMs:60_000, majorCargoBonus:15, historyLimit:16, reputationFactor:1.16,
 };
@@ -1121,9 +1130,9 @@ export const CONTRACT_OFFERS = {
   ferry:{label:'Ящики для речной ярмарки',via:['riverPort'],minutes:105,coins:8500,
     needs:{berries:550,compote:120,jam:120,berryCompote:100}},
   gardenFleet:{label:'Большой заказ областного склада',via:['truckStop','riverPort'],gate:'freightTerminals',minutes:200,coins:22500,major:true,
-    needs:{apples:1800,berries:1200,bread:400,pie:225,mixedJam:175},award:'Усиленная погрузка. Тракторы и роботы берут больше груза.'},
+    needs:{apples:1800,berries:1200,bread:400,pie:225,mixedJam:175},award:'Усиленная погрузка на этой станции. Тракторы и роботы берут больше груза.'},
   riverWorks:{label:'Снабжение речной верфи',via:['riverPort'],gate:'freightTerminals',minutes:220,coins:28000,major:true,
-    needs:{fuel:350,clay:260,flour:450,berryCompote:260},award:'Речной договор. Все причалы отправляют паромы чаще.'},
+    needs:{fuel:350,clay:260,flour:450,berryCompote:260},award:'Речной договор. Этот причал отправляет паромы чаще.'},
 };
 
 export const PLOT_RETROFITS = {
@@ -1136,6 +1145,9 @@ export const PLOT_RETROFITS = {
 };
 
 export const ESTATE_MODERN = {
+  harvestRelayLimit:3,
+  exhibitionDisplay:12, exhibitionVarieties:4, exhibitionPrize:1200,
+  fairDurationMs:180_000, fairCost:400, fairTrafficFactor:.55,
   workshopSetupMs:3300, quickSetupFactor:.43, toolRollFactor:.75, roadPavingDiscount:.8, roadSnap:42, roadClick:12, previewStride:115,
   trayStride:1.16, fatigueStudyFactor:.87, fieldStudyRate:1.18, workshopBatteryRate:.9,
   spareRepairWear:.81, poolWear:.68, patrolWear:.9, fieldLabRate:1.32, labContinuationRadius:250,

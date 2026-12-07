@@ -3,10 +3,10 @@ import { SCIENTIST_TARGET, scientistStall } from './commission.js';
 import { riverDry } from './expeditions.js';
 import {
   adjustStock, canCraft, canMine, deliveryOffers, homeId, incomingGoods,
-  industrySite, loadFreight, nearestHome, restockWorkshopJars, startRobotProduction, stockCount, unloadFreight, workshopInputs,
+  industrySite, loadFreight, nearestHome, restockWorkshopJars, robotTractorTrip, startRobotProduction, stockCount, unloadFreight, workshopInputs,
 } from './industry.js';
 import { HOUSE, VARIETIES, isFieldCrop } from './orchard.js';
-import { blendObservation, newRobotNetwork, noteRobotEvent, observeOperation, rememberRobotObservation } from './robot-memory.js';
+import { blendObservation, newRobotNetwork, noteRobotEvent, observeOperation, rememberRobotObservation, workerOnDuty } from './robot-memory.js';
 import { distance, followRoute } from './routes.js';
 import { powerNetworks, researchActions, researchQuote } from './research.js';
 import { canServe, frontCustomer, serveWithRobot } from './trade.js';
@@ -144,7 +144,7 @@ function reliefAt(state,id) {
 }
 
 function unstaffed(state,site,role) {
-  return !state.workers.some(worker => worker.siteId === site.id && worker.workRole === role);
+  return !state.workers.some(worker => worker.siteId === site.id && worker.workRole === role && workerOnDuty(worker));
 }
 
 function localWork(state,generation,robot,emergency) {
@@ -160,15 +160,24 @@ function localWork(state,generation,robot,emergency) {
   if (emergency) return repairs;
   const options = [];
   if (generation >= 2) for (const shop of state.industry.workshops) {
-    if (occupied.has(shop.id) || state.industry.paused[shop.id] || shop.automatic === false || shop.level === 3
-      || shop.riverMill || !unstaffed(state,shop,'maker') || !canCraft(state,shop,shop.recipe)) continue;
+    const automated = shop.level === 3 || shop.riverMill;
+    const ready = automated ? generation >= 3 && shop.batch && !shop.batch.workerId && !shop.batch.robotId
+      : canCraft(state,shop,shop.recipe);
+    if (occupied.has(shop.id) || state.industry.paused[shop.id] || shop.automatic === false || !unstaffed(state,shop,'maker') || !ready) continue;
     options.push({kind:'craft',to:shop.id,from:shop,toPoint:shop,priority:5,item:shop.recipe,amount:RECIPES[shop.recipe].amount,
-      workMs:RECIPES[shop.recipe].ms,reason:'В свободной мастерской есть всё для партии.'});
+      workMs:automated ? Math.max(0,shop.batch.until - state.time) * rules.assistedBatchFactor : RECIPES[shop.recipe].ms,
+      reason:automated ? 'Ускоряет текущую партию на свободной станции.' : 'В свободной мастерской есть всё для партии.'});
+  }
+  if (generation >= 3) for (const tractor of state.industry.tractors) {
+    if (occupied.has(tractor.id)) continue;
+    const trip = robotTractorTrip(state,tractor);
+    if (trip) options.push({kind:'drive',to:tractor.id,from:tractor,toPoint:trip.nextDrop?.toPoint ?? trip.toPoint,
+      priority:6,amount:trip.amount,item:trip.item,workMs:trip.workMs,reason:'Свободный заправленный трактор может отвезти груз.'});
   }
   if (generation >= 3) for (const stall of state.trade.stalls) {
     const id = `stall:${stall.id}`;
     const customer = frontCustomer(stall);
-    if (!customer || occupied.has(id) || state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor')
+    if (!customer || occupied.has(id) || state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor' && workerOnDuty(worker))
       || !canServe(stall,customer.order)) continue;
     options.push({kind:'serve',to:id,from:stall,toPoint:stall,priority:5,amount:1,customerId:customer.id,
       workMs:rules.serviceMs,reason:'В лавке ждёт покупатель, товар на полке, продавец свободен.'});
@@ -179,7 +188,7 @@ function localWork(state,generation,robot,emergency) {
   if (project && progress?.points < researchQuote(project).points) {
     const networks = powerNetworks(state).filter(net => net.nodes.some(node => node.output > 0 || node.charge > 0
       || node.kind === 'generator' && !node.broken && (node.stock[node.fuel] > 0 || node.residual?.[node.fuel] > 0)));
-    for (const lab of networks.flatMap(net => net.consumers).filter(site => site.kind === 'lab')) {
+    for (const lab of networks.flatMap(net => net.consumers).filter(site => ['lab','fieldLab'].includes(site.kind))) {
       if (occupied.has(lab.id) || !unstaffed(state,lab,'researcher')) continue;
       options.push({kind:'research',to:lab.id,from:lab,toPoint:lab,priority:3,amount:1,project,workMs:rules.labShiftMs,
         reason:'В подключённой лаборатории есть свободное место для выбранного исследования.'});
@@ -191,7 +200,7 @@ function localWork(state,generation,robot,emergency) {
       workMs:rules.mineWorkMs,reason:'Шахта свободна, на площадке есть место для угля.'});
   }
   const orchardCrews = new Map(state.orchards.map(orchard => [orchard.id,new Set()]));
-  for (const worker of state.workers) orchardCrews.get(worker.orchardId)?.add(worker.workRole);
+  for (const worker of state.workers) if (workerOnDuty(worker)) orchardCrews.get(worker.orchardId)?.add(worker.workRole);
   const claims = new Set(state.jobs.flatMap(job => [job.tree,job.treeId]));
   for (const tree of state.trees) {
     const id = `plant:${tree.id}`;
@@ -202,7 +211,7 @@ function localWork(state,generation,robot,emergency) {
       options.push({kind:'harvest',source:id,to:homeId(home),from:tree,toPoint:home,priority:3,
         item:tree.variety,amount:Math.min(tree.fruit,rules.harvestCargo),orchard:tree.orchardId,workMs:0,
         reason:'Урожай поспел на участке без сборщика.'});
-    } else if (robot.water && !riverDry(state) && isFieldCrop(tree.variety) && !tree.fruit && tree.readyAt === null && !crew.has('water')) {
+    } else if (robot.water && !riverDry(state) && isFieldCrop(tree.variety) && !tree.fruit && tree.readyAt === null && !crew.has('water') && !crew.has('farm')) {
       options.push({kind:'water',to:id,from:tree,toPoint:tree,priority:4,amount:1,workMs:0,
         reason:'На грядке сухо, в баке робота есть вода.'});
     }
@@ -287,7 +296,7 @@ function chooseTask(state, robot, generation, bases, plan, offers, map, emergenc
     const pickup = duration(routeLength(robot,route),speed);
     const transit = loadedRoute ? duration(routeLength(job.from,loadedRoute),speed) : job.workMs;
     const energy = rules.travelDrain * (pickup + duration(back.length,speed) + (loadedRoute ? transit : 0)) / 1000
-      + (loadedRoute ? 0 : job.workMs * rules.workDrain / 1000);
+      + (loadedRoute ? 0 : job.workMs * (job.kind === 'drive' ? rules.inCabDrain : rules.workDrain) / 1000);
     if (energy + rules.safeCharge > robot.battery) {
       batteryLimited = true;
       continue;
@@ -365,6 +374,8 @@ function complete(state,robot,task) {
       rememberRobotObservation(network.routes,key,{source:task.source,to:task.to,stamp:task.stamp,
         ms:blendObservation(oldMs,ms,network.online),
         spread:blendObservation(old?.spread,Math.abs((oldMs ?? ms) - ms),network.online), samples:(old?.samples ?? 0) + 1, generation:robotGeneration(state),last:state.time});
+      noteRobotEvent(state,{type:'learned',robot:robot.id,from:task.source,to:task.to,spent:ms,
+        why:`Оценка пути: ${Math.round(network.routes[key].ms/1000)} с · замеров: ${network.routes[key].samples}.`});
     }
     network.totals.deliveries++;
     network.totals.units += task.amount;
@@ -372,12 +383,19 @@ function complete(state,robot,task) {
     robot.deliveries++;
     robot.units += task.amount;
   } else {
-    if (task.workBegan !== undefined) observeOperation(state,`${task.kind}|${task.to}`,state.time - task.workBegan,{kind:task.kind,to:task.to});
+    if (task.workBegan !== undefined && network.online) {
+      const key = `${task.kind}|${task.to}`;
+      observeOperation(state,key,state.time - task.workBegan,{kind:task.kind,to:task.to});
+      const estimate = network.operations[key];
+      noteRobotEvent(state,{type:'learned',robot:robot.id,to:task.to,
+        why:`Оценка работы: ${Math.round(estimate.ms/1000)} с · замеров: ${estimate.samples}.`});
+    }
     network.totals.jobs = (network.totals.jobs ?? 0) + 1;
     robot.jobs++;
   }
   noteRobotEvent(state,{type:task.kind === 'freight' ? 'delivered' : 'worked',robot:robot.id,
-    to:task.to,from:task.source,item:task.item,amount:task.amount,kind:task.kind,spent:state.time - task.started});
+    to:task.to,from:task.source,item:task.item,amount:task.amount,kind:task.kind,spent:state.time - task.started,
+    ...(task.impact ? {why:task.impact} : {})});
   delete robot.task;
   robot.status = 'idle';
   robot.planAt = state.time + rules.planningMs;
@@ -385,7 +403,7 @@ function complete(state,robot,task) {
 
 function loadHarvest(state,task,tree,harvest) {
   if (tree.variety !== task.item || !tree.fruit || state.jobs.some(job => job.tree === tree.id)
-    || state.workers.some(worker => worker.orchardId === task.orchard && ['auto','collect'].includes(worker.workRole))) return false;
+    || state.workers.some(worker => worker.orchardId === task.orchard && ['auto','collect'].includes(worker.workRole) && workerOnDuty(worker))) return false;
   task.amount = harvest(tree,task.amount);
   task.baskets = [{[tree.variety]:task.amount}];
   return task.amount > 0;
@@ -393,7 +411,7 @@ function loadHarvest(state,task,tree,harvest) {
 
 function activeStationJob(state,task,site) {
   if (task.kind === 'serve') return frontCustomer(site)?.id === task.customerId
-    && !state.workers.some(worker => worker.stallId === site.id && worker.workRole === 'vendor');
+    && !state.workers.some(worker => worker.stallId === site.id && worker.workRole === 'vendor' && workerOnDuty(worker));
   if (task.kind === 'repair') return site.broken && unstaffed(state,site,'operator');
   return state.research.active === task.project && unstaffed(state,site,'researcher');
 }
@@ -402,6 +420,11 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
   const {task} = robot;
   if (task.working) {
     const site = robotPoint(state,task.to);
+    if (task.kind === 'drive') {
+      if (site?.trip?.robotId === robot.id) robot.battery = Math.max(0,robot.battery - rules.inCabDrain * seconds);
+      else complete(state,robot,task);
+      return;
+    }
     if (['research','serve','repair'].includes(task.kind)) {
       if (!site || !activeStationJob(state,task,site)) {
         fail(state,robot,'Работа на станции больше не нужна.',map);
@@ -485,7 +508,12 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
         noteRobotEvent(state,{type:'recover',robot:robot.id,to:task.to,why:'Станция больше не принимает этот груз.'});
         return;
       }
+      const input = point.kind === 'workshop' && RECIPES[point.recipe]?.needs[task.item];
+      const before = input && (point.inputs[task.item] ?? 0);
       unloadFreight(state,task.kind === 'harvest' ? {...task,source:task.orchard} : task,deposit);
+      if (input && before < input && point.inputs[task.item] >= input) {
+        task.impact = `Запаса этого ингредиента теперь хватит на ${Math.floor(point.inputs[task.item]/input)} парт. До доставки не хватало даже на одну.`;
+      }
       complete(state,robot,task);
       return;
     }
@@ -503,20 +531,32 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
     task.toPoint = {x:destination.x,y:destination.y};
     task.stamp = routeStamp(map,task);
     noteRobotEvent(state,{type:'loaded',robot:robot.id,from:task.source,to:task.to,item:task.item,amount:task.amount,
-      spent:state.time - task.started});
+      spent:state.time - task.started,why:task.item === 'basket' && task.relief ? `Освобождено место для урожая. При выборе рейса у корзины ждали сборщики: ${task.relief}.` : undefined});
     return;
   }
   if (task.kind === 'water') {
     const orchard = state.orchards.find(orchard => orchard.id === point.orchardId);
     if (riverDry(state) || !robot.water || !orchard || point.readyAt !== null || point.fruit
       || state.jobs.some(job => job.tree === point.id)
-      || state.workers.some(worker => worker.orchardId === orchard.id && ['water','farm'].includes(worker.workRole))) {
+      || state.workers.some(worker => worker.orchardId === orchard.id && ['water','farm'].includes(worker.workRole) && workerOnDuty(worker))) {
       fail(state,robot,'Грядка уже полита или нет воды.',map);
       return;
     }
     robot.water--;
     water(point);
     complete(state,robot,task);
+  } else if (task.kind === 'drive') {
+    const trip = robotTractorTrip(state,point);
+    const back = trip && returnPath(trip.nextDrop?.toPoint ?? trip.toPoint,bases,plan);
+    if (!back || robot.battery < rules.safeCharge + rules.inCabDrain * trip.workMs / 1000
+      + rules.travelDrain * duration(back.length,rules.speed[generation]) / 1000) {
+      fail(state,robot,'Для рейса трактора не хватает груза, топлива или заряда.',map);
+      return;
+    }
+    point.trip = {...trip,robotId:robot.id};
+    task.working = true;
+    task.workBegan = state.time;
+    robot.status = 'working';
   } else if (['serve','repair','research'].includes(task.kind)
     ? activeStationJob(state,task,point) : startRobotProduction(state,point,task.kind,robot.id)) {
     task.working = true;
@@ -540,7 +580,8 @@ export function advanceRobotics(state,seconds,{plan,deposit,water,harvest}) {
   const cooled = !online && generation >= 3 && network.units.length ? centers.filter(site => coolingAvailable(state,site,false)) : [];
   const emergency = cooled.length ? new Set(powerNetworks(state).filter(net => net.consumers.some(site => cooled.includes(site)))
     .flatMap(net => net.nodes.filter(site => site.kind === 'generator').map(site => site.id))) : null;
-  const offers = () => deliveryOffers(state,rules.capacity[generation] + (state.contracts?.awards.gardenFleet ? CONTRACT_BALANCE.majorCargoBonus : 0),rules.baskets[generation],generation);
+  const offers = () => deliveryOffers(state,rules.capacity[generation]
+    + (state.contracts?.awards.gardenFleet && !state.contracts.awardSites?.gardenFleet ? CONTRACT_BALANCE.majorCargoBonus : 0),rules.baskets[generation],generation);
   if (online && state.time >= (network.observeAt ?? 0)) {
     if (generation >= 2 && network.units.length) for (const shop of state.industry.workshops) {
       if (shop.level < 3 && !state.industry.paused[shop.id] && unstaffed(state,shop,'maker')) restockWorkshopJars(state,shop);
@@ -590,7 +631,7 @@ export function validRobotics(data) {
       && Number.isFinite(robot.battery) && robot.battery >= 0 && robot.battery <= rules.battery
       && ['idle','offline','charging','approach','loading','working','hauling'].includes(robot.status)
       && ['deliveries','units','jobs','water'].every(key => quantity(robot[key])) && robot.water <= rules.waterTank && route(robot.charge?.route)
-      && (!robot.task || ['freight','craft','mine','water','serve','repair','research','harvest'].includes(robot.task.kind) && typeof robot.task.to === 'string'
+      && (!robot.task || ['freight','craft','mine','water','serve','repair','research','harvest','drive'].includes(robot.task.kind) && typeof robot.task.to === 'string'
         && point(robot.task.from) && point(robot.task.toPoint) && quantity(robot.task.amount) && route(robot.task.route)
         && (!carries(robot.task) || typeof robot.task.source === 'string'
           && (robot.task.kind === 'harvest' || robot.task.item === 'basket' ? !robot.task.loaded || Array.isArray(robot.task.baskets)

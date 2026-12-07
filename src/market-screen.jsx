@@ -1,4 +1,4 @@
-import { MARKET_BALANCE } from './config.js';
+import { ESTATE_MODERN, MARKET_BALANCE } from './config.js';
 import { shelfRoom } from './market-storage.js';
 import { marketDemand } from './siting.js';
 import { ScientistPanel } from './research-screen.jsx';
@@ -11,7 +11,8 @@ import { CustomerGallery } from './customer-gallery.jsx';
 import { GOODS, incomingGoods, stockCount } from './industry.js';
 import { CUSTOMERS } from './customers.js';
 import { CustomerPortrait, MarketLandscape, MarketStallArt } from './trade-art.jsx';
-import { canServe, frontCustomer, MARKET_UPGRADES, marketStock, marketUpgradePrice, orderLines, orderPayment, queueCapacity, stallCapacity } from './trade.js';
+import { canServe, exhibitionVarieties, fairActive, frontCustomer, MARKET_UPGRADES, marketStock, marketUpgradePrice, orderLines, orderPayment, queueCapacity, stallCapacity } from './trade.js';
+import { hasResearch } from './research.js';
 import './market.css';
 
 const number = new Intl.NumberFormat('ru-RU');
@@ -43,6 +44,8 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
   const demand = marketDemand(state, stall, stall.road, stall.id);
   const berriesKnown = state.trade.berryKnown || stall.stock.berries > 0;
   const queued = stall.customers.filter(person => person.phase === 'queue').length;
+  const fair = fairActive(state,stall);
+  const varieties = hasResearch(state,'exhibition') && exhibitionVarieties(state,stall);
   const traveling = stall.customers.filter(person => person.phase === 'walk').length;
   const staffed = state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor');
   const couriers = state.jobs.filter(job => job.kind === 'restock' && job.stallId === stall.id);
@@ -71,7 +74,10 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
         {scientistStall(state)?.id === stall.id && <ScientistPanel state={state} stall={stall} dispatch={dispatch}/>}
         <section className="market-scene" aria-label="Прилавок">
           <MarketLandscape/>
-          <div className="market-scene-stall"><MarketStallArt level={stall.levels.sign} levels={stall.levels} stock={stall.stock}/></div>
+          <div className="market-scene-stall"><MarketStallArt level={stall.levels.sign} levels={stall.levels} stock={stall.stock}/>
+            {stall.exhibitionAward && <Glyph className="market-event-prize" name="gold"/>}
+            {fair && <span className="market-fair-banner">Ярмарка</span>}
+          </div>
           {person && <div className="market-portrait-frame" key={customer.id}>
             <CustomerPortrait look={person.look} speaking/>
           </div>}
@@ -140,6 +146,22 @@ export function MarketScreen({ state, stall, dispatch, onClose, onMove, onFindBe
             options={[...new Set([0, 100, 250, 500, 1000, 2500, 5000, stall.reserve])].sort((a, b) => a - b).map(amount => ({ value: amount, label: number.format(amount) }))}
             onChange={amount => act('setReserve', { amount })}/></div>
         </section>
+        {hasResearch(state,'exhibition') && <section className="market-box pixel-window">
+          <h3>Садовая выставка</h3>
+          {stall.exhibitionAward ? <p><Glyph name="gold"/> Кубок выставки установлен у лавки.</p> : <>
+            <p>Жюри проверит спелые сорта у лавки ({varieties}/{ESTATE_MODERN.exhibitionVarieties}) и попробует по {ESTATE_MODERN.exhibitionDisplay} яблок и ягод.</p>
+            <button type="button" className="pixel-button mini" onClick={() => act('enterExhibition')}
+              disabled={varieties < ESTATE_MODERN.exhibitionVarieties || ['apples','berries'].some(key => stockCount(state,key) < ESTATE_MODERN.exhibitionDisplay)}>Позвать жюри</button>
+          </>}
+          {hasResearch(state,'estateFair') && <>
+            <h4>Большая ярмарка</h4>
+            {fair ? <p>Ярмарка открыта ещё {Math.ceil((stall.fairUntil - state.time)/1000)} с.</p>
+              : <button type="button" className="pixel-button mini" onClick={() => act('startMarketFair')}
+                disabled={!stall.open || (stall.fairReadyAt ?? 0) > state.time || state.trade.coins < ESTATE_MODERN.fairCost}>
+                Открыть ярмарку · {ESTATE_MODERN.fairCost} монет
+              </button>}
+          </>}
+        </section>}
         <section className="market-box pixel-window" aria-label="Улучшения лавки">
           <h3>Улучшения</h3>
           <div className="market-upgrade-list">

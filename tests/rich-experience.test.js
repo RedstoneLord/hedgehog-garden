@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, advance, importGame, newGame, hirePrice } from '../src/game.js';
 import { advanceExpeditions, expeditionSites, LANDMARKS, sightingInfo } from '../src/expeditions.js';
-import { advanceIndustry, buildingPrice, homeStock, RECIPES, resumeOfflineIndustry, roadPlan, roadUpgradePrice, stockCount } from '../src/industry.js';
+import { adjustStock, advanceIndustry, buildingPrice, homeStock, RECIPES, resumeOfflineIndustry, roadPlan, roadUpgradePrice, stockCount } from '../src/industry.js';
+import { SCIENTIST_GOODS } from '../src/commission.js';
+import { PLOT_RETROFITS, RETROFIT_SAMPLES } from '../src/config.js';
 import { BERRY_ORCHARD, HOUSE, makeOrchard } from '../src/orchard.js';
 import { routeTo } from '../src/routes.js';
 import { encodeSave } from '../src/save-format.js';
@@ -70,6 +72,31 @@ test('a failed expedition records dangers, gains no loot and sends its hedgehogs
   assert.equal(state.exploration.reports.ruin.lost,true);
   assert.ok(state.exploration.reports.ruin.log.filter(entry => entry.kind === 'danger').length >= 2);
   assert.equal(state.apples,spent);
+});
+
+test('a field expedition saves its objective and its sample discounts one retrofit', () => {
+  let state = garden();
+  state.trade.permit = state.industry.unlocked = true;
+  state.trade.coins = 100_000;
+  state.scientist = {stage:'complete',bank:{...SCIENTIST_GOODS},intake:{},intakeUntil:0};
+  state.research = {projects:['fieldLab','strongRootstock'],sites:[],progress:{}};
+  state = act(state,'buildResearch',{kind:'fieldLab',point:{x:2885,y:1473}});
+  const [worker] = state.workers;
+  state.industry.producedGoods.push('apples');
+  state = act(state,'sendExpedition',{site:'greenhouse',ids:[worker.id],sample:'rootstock'});
+  state = importGame(encodeSave(state));
+  assert.equal(state.exploration.active[0].sample,'rootstock');
+  advanceExpeditions(state,routeTo,()=>.9,undefined,120);
+  state.time = state.exploration.active[0].until;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,.1);
+  state.time += 120_000;
+  advanceExpeditions(state,routeTo,()=>.9,undefined,120);
+  assert.equal(state.exploration.retrofitSamples.rootstock,true);
+  for (const [item,amount] of Object.entries(PLOT_RETROFITS.rootstock.goods)) adjustStock(state,item,amount);
+  const coins = state.trade.coins;
+  state = act(state,'retrofitPlot',{id:state.orchards[0].id,key:'rootstock'});
+  assert.equal(state.trade.coins,coins-PLOT_RETROFITS.rootstock.coins+RETROFIT_SAMPLES.rootstock.discount);
+  assert.equal(state.exploration.retrofitSamples.rootstock,undefined);
 });
 
 test('live event provides temporary access and an active party and its log survive the event', () => {

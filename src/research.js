@@ -267,7 +267,8 @@ export function powerNetworks(state) {
     networks.push({ nodes, links, consumers: [], supply: 0, demand: 0, fraction: 0 });
   }
   const consumers = sites.filter(site => Object.hasOwn(consumerTypes,site.kind))
-    .concat(state.industry.workshops.filter(site => site.electric));
+    .concat(state.industry.workshops.filter(site => site.electric),state.orchards.filter(orchard => orchard.yard)
+      .map(orchard => ({...orchard.basket,id:`yard:${orchard.id}`,kind:'loadingYard',orchard})));
   for (const site of consumers) {
     let selected, nearest = GRID_COVERAGE;
     for (const net of networks) for (const node of net.nodes) {
@@ -325,8 +326,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
   if (projectProgress) projectProgress.time = Math.min(quote.time, projectProgress.time + Math.round(seconds*1000));
   const researching = projectProgress && projectProgress.points < quote.points;
   const robotLabs = new Set((state.robotics?.units ?? []).flatMap(({task}) =>
-    task?.kind === 'research' && task.working && task.project === project
-      && !state.workers.some(worker => worker.siteId === task.to && worker.workRole === 'researcher') ? [task.to] : []));
+    task?.kind === 'research' && task.working && task.project === project ? [task.to] : []));
   const sites = researchSites(state);
   if (!sites.length && !state.industry.workshops.some(site => site.electric)) return;
   const busy = new Set(state.jobs.flatMap(job => job.workers));
@@ -381,6 +381,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     if (output[site.kind]) site.output = 0;
   }
   const networks = powerNetworks(state);
+  for (const orchard of state.orchards) if (orchard.yard) orchard.yardPower = 0;
   const powerHedgehogs = state.workers.filter(worker => workerPerks(worker).includes('steadyCurrent'));
   const personalSupply = new Map();
   for (const worker of powerHedgehogs) {
@@ -397,6 +398,8 @@ export function advanceResearch(state, seconds, plan, water, earned) {
       : site.kind === 'dataCenter' && !coolingAvailable(state,site,false) ? 0
       : site.kind === 'robotCharger' && !state.robotics?.units.some(robot => robot.charge?.id === site.id
         && distance(robot,site) <= 1 && robot.battery < ROBOTICS.fullEnough) ? 0
+      : site.kind === 'loadingYard' ? (site.orchard.ready.length > (site.orchard.readyStaged ?? 0)
+        && (site.orchard.readyStaged ?? 0) < site.orchard.yard + Number(state.upgrades.includes('reinforcedPallets')) ? consumerTypes.loadingYard : 0)
       : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? power.efficientPumpDemand : consumerTypes[site.kind] ?? workshopDemand(state,site);
     const required = new Map(net.consumers.map(site => [site,want(site)]));
     net.demand = [...required.values()].reduce((sum,value) => sum + value,0);
@@ -452,6 +455,7 @@ export function advanceResearch(state, seconds, plan, water, earned) {
     net.fraction = net.demand ? (net.demand - storageNeed) / net.demand : 0;
     for (const site of net.consumers) {
       site.power = suspended.has(site) ? 0 : net.fraction;
+      if (site.kind === 'loadingYard') site.orchard.yardPower = site.power;
       if (site.kind === 'robotCharger') site.availablePower = Math.min(1,net.supply / Math.max(net.demand,consumerTypes.robotCharger));
     }
   }

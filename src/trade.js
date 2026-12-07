@@ -21,13 +21,17 @@ import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
-import { riverDry } from './expeditions.js';
+import { workerOnDuty } from './robot-memory.js';
+import { retrofitSampleDiscount, riverDry, spendRetrofitSample } from './expeditions.js';
 
 const activeVendor = (state,stall) => state.workers.find(worker => worker.stallId === stall.id && worker.workRole === 'vendor'
   && !worker.expeditionId && !worker.pendingAssignment && !worker.retirePending && worker.sleepUntil === null
   && worker.stamina > 0 && distance(worker,stall) <= market.staffedRadius);
 const stockedCounter = stall => stall.stock.apples >= market.fruitStockThreshold || stall.stock.berries >= market.fruitStockThreshold
   || PRODUCED_GOODS.some(key => stall.stock[key] >= market.productStockThreshold);
+export const fairActive = (state,stall) => (stall.fairUntil ?? 0) > state.time;
+export const exhibitionVarieties = (state,stall) => new Set(state.trees.filter(tree => tree.fruit
+  && distance(tree,stall) <= ESTATE_MODERN.exhibitionRadius).map(tree => tree.variety)).size;
 function visitorWait(state, stall) {
   const { base, competition } = marketDemand(state, stall, stall.road, stall.id);
   const queue = stall.customers.filter(customer => customer.phase !== 'leave').length;
@@ -169,11 +173,6 @@ function chooseOffer(state, kind, random) {
 }
 
 function nextOffer(state, random) {
-  const hasBerryOrder = state.trade.stalls.some(item => item.customers.some(c => c.phase !== 'leave' && c.order.berries));
-  if (!state.trade.berryKnown && !hasBerryOrder && mayOfferBerries(state)) {
-    state.trade.lastLine.agatha = 0;
-    return ['agatha', 0];
-  }
   const uncommon = Object.keys(CUSTOMERS).filter(id => CUSTOMERS[id].unique && (state.trade.sales >= market.uniqueAfterSales || CUSTOMERS[id].firstStall) && !state.trade.uniqueSeen.includes(id)
     && !state.trade.stalls.some(item => item.customers.some(customer => customer.kind === id)));
   if (uncommon.length && (state.trade.sales >= market.uniqueAfterSales || state.trade.stalls.some(stall => stall.customers.some(customer => customer.kind === market.firstOrdinaryVisitor))) && random(state) < market.uniqueVisitorChance) {
@@ -190,38 +189,82 @@ function revealBerries(state) {
   if (state.trade.berryKnown) return;
   state.trade.berryKnown = true;
   seedWildSites(state,[...wildSites,...additionalWildSites]);
-  explain(state, 'wildBerries', 'Покупатель просит ягоды! Дикие кусты растут в дальнем лесу. Собери ягоды сам или назначь ёжика на лесной сбор. После двух улучшений лавки можно купить ферму.');
+  explain(state, 'wildBerries', 'В дальнем лесу поспели дикие ягоды. Собери их сам или назначь ёжика на лесной сбор. Покупатели попросят ягоды, когда они появятся в запасах. После двух улучшений лавки можно купить ферму.');
 }
 
-function acceptCustomerOrder(state, customer) {
+function acceptCustomerOrder(state, stall, customer) {
   const { order } = customer;
   if (order.accepted || (order.berries && !mayOfferBerries(state))) return false;
+  if (!refreshRequest(state,stall,customer)) {
+    leave(stall,customer);
+    return true;
+  }
   order.accepted = true;
   if (order.berries) revealBerries(state);
   return true;
 }
 
+function orderStock(state, stall, key, current) {
+  let stock = stockCount(state,key) + state.industry.workshops.reduce((sum,shop) => sum + (shop.output[key] ?? 0),0);
+  for (const other of state.trade.stalls) {
+    const booked = other.customers.reduce((sum,customer) => sum + (customer === current || customer.phase === 'leave' ? 0 : customer.order[key] ?? 0),0);
+    const shelf = other.stock[key] ?? 0;
+    stock -= other === stall ? booked - shelf : Math.max(0,booked - shelf);
+  }
+  return Math.max(0,Math.floor(stock));
+}
+
+function refreshRequest(state,stall,customer) {
+  const {order} = customer;
+  if (order.accepted || order.commission) return true;
+  const lines = orderLines(order);
+  let total = 0;
+  const original = lines.reduce((sum,line) => sum + line.quantity,0);
+  for (const {key,quantity} of lines) {
+    order[key] = Math.min(quantity,orderStock(state,stall,key,customer));
+    total += order[key];
+  }
+  if (!total) return false;
+  if (total < original) {
+    order.coins = Math.max(1,Math.floor(order.coins * total / original));
+    const current = orderLines(order);
+    order.line = current.length === 1 ? productLine(current[0].key,customer.kind,customer.id) : 'Возьму яблоки и ягоды из твоих запасов.';
+  }
+  return true;
+}
+
 function spawnCustomer(state, stall, random) {
+  const stock = Object.fromEntries(goods.map(key => [key,orderStock(state,stall,key)]));
+  if (!Object.values(stock).some(Boolean)) return;
   const [kind, choice] = nextOffer(state, random);
   const [apples,berries,coins,line] = CUSTOMERS[kind].offers[choice];
-  const firstBerry = berries && !state.trade.berryKnown;
   const feeds = stall.road === 0 ? TRADE_GATES.map((_, i) => i) : branchGates[stall.road - 1];
   // A stall on the main road draws mainly from the closer end, with occasional through traffic.
   const sorted = [...feeds].sort((a,b) => distance(TRADE_GATES[a],stall) - distance(TRADE_GATES[b],stall));
   const gate = random(state) < market.nearestEntranceChance ? sorted[0] : sorted[Math.floor(random(state) * sorted.length)];
-  const order = { apples, berries, coins: Math.floor(coins * market.rawPriceRate), line, accepted: false, commission: !!firstBerry };
-  const products = state.industry?.knownProducts ?? [];
-  const fair = !firstBerry && hasResearch(state,'estateFair') && state.time >= (stall.fairAt ?? 0);
-  if (!firstBerry && products.length && (fair || random(state) < market.productOrderChance)) {
+  const appleCount = Math.min(apples,stock.apples);
+  const berryCount = Math.min(berries,stock.berries);
+  const order = { apples:appleCount, berries:berryCount, coins: Math.max(1,Math.floor(coins * market.rawPriceRate
+    * (appleCount + berryCount) / (apples + berries))), line, accepted:false, commission:false };
+  const products = PRODUCED_GOODS.filter(key => stock[key] > 0);
+  const fair = fairActive(state,stall);
+  if (products.length && (fair || !appleCount && !berryCount || random(state) < market.productOrderChance)) {
     const key = products[Math.floor(random(state) * products.length)];
-    const amount = market.productOrderMin + Math.floor(random(state) * market.productOrderVariants);
+    const amount = Math.min(stock[key],market.productOrderMin + Math.floor(random(state) * market.productOrderVariants));
     Object.assign(order, { apples: 0, berries: 0, [key]: amount, coins: market.productOrderBaseCoins + amount * GOODS[key].value,
       line: productLine(key, kind, state.nextId) });
     if (fair) {
       order.coins = Math.floor(order.coins * ESTATE_MODERN.fairPay);
       order.line = `Мне для ярмарки! ${order.line}`;
-      stall.fairAt = state.time + ESTATE_MODERN.fairOrderMs;
     }
+  } else if (!appleCount && !berryCount) {
+    const key = stock.apples ? 'apples' : stock.berries ? 'berries' : null;
+    if (!key) return;
+    const amount = Math.min(stock[key],apples + berries);
+    Object.assign(order,{[key]:amount,coins:Math.max(1,Math.floor(coins * market.rawPriceRate * amount / (apples + berries))),
+      line:productLine(key,kind,state.nextId)});
+  } else if (appleCount !== apples || berryCount !== berries) {
+    order.line = appleCount && berryCount ? 'Возьму яблоки и ягоды из твоих запасов.' : productLine(appleCount ? 'apples' : 'berries',kind,state.nextId);
   }
   stall.customers.push({ id: state.nextId++, kind, ...TRADE_GATES[gate], gate, order, phase: 'walk',
     route: customerRoute(stall,gate) });
@@ -235,6 +278,8 @@ function leave(stall, customer) {
 }
 
 export function advanceCustomers(state, seconds, random) {
+  if (!state.trade.berryKnown && mayOfferBerries(state)
+    && !state.trade.stalls.some(stall => stall.customers.some(customer => customer.phase !== 'leave' && customer.order.commission))) revealBerries(state);
   for (const patch of state.trade.wild) {
     if (patch.fruit === 0 && patch.readyAt <= state.time) patch.fruit = farmRules.wildRegrownYield;
   }
@@ -244,6 +289,10 @@ export function advanceCustomers(state, seconds, random) {
     stall.customers = stall.customers.filter(customer => {
       if (customer.phase === 'leave') return !followRoute(customer, customer.route, visitorStride, seconds);
       if (customer.phase === 'walk' && !intake && followRoute(customer, customer.route, visitorStride, seconds)) {
+        if (!refreshRequest(state,stall,customer)) {
+          leave(stall,customer);
+          return true;
+        }
         customer.phase = 'queue';
         if (!state.trade.visitorsSeen.includes(customer.kind)) state.trade.visitorsSeen.push(customer.kind);
         if (CUSTOMERS[customer.kind].unique) state.trade.uniqueSeen.push(customer.kind);
@@ -266,9 +315,10 @@ export function advanceCustomers(state, seconds, random) {
       spawnCustomer(state,stall,random);
       stall.traffic = trafficLevel(marketDemand(state, stall, stall.road, stall.id).score);
       const returning = state.upgrades.includes('returningGuests') && state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor');
-      const show = hasResearch(state,'exhibition') && new Set(state.trees.filter(tree => tree.fruit
-        && distance(tree,stall) <= ESTATE_MODERN.exhibitionRadius).map(tree => tree.variety)).size >= ESTATE_MODERN.exhibitionCrops;
-      stall.spawnAt = state.time + visitorWait(state, stall) / (show ? 1 + ESTATE_MODERN.exhibitionBonus : 1) * (returning ? market.returningVisitorFactor : 1) / (1 + decorationBonus(state,stall,'market'));
+      const show = hasResearch(state,'exhibition') && (stall.exhibitionAward || exhibitionVarieties(state,stall) >= ESTATE_MODERN.exhibitionCrops);
+      stall.spawnAt = state.time + visitorWait(state, stall) / (show ? 1 + ESTATE_MODERN.exhibitionBonus : 1)
+        * (fairActive(state,stall) ? ESTATE_MODERN.fairTrafficFactor : 1)
+        * (returning ? market.returningVisitorFactor : 1) / (1 + decorationBonus(state,stall,'market'));
     }
   }
 }
@@ -311,8 +361,8 @@ export function serveWithRobot(state, stall, customerId) {
   const customer = frontCustomer(stall);
   if (!customer || customer.id !== customerId || !canServe(stall,customer.order)
     || (!customer.order.accepted && customer.order.berries && !mayOfferBerries(state))
-    || state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor')) return false;
-  acceptCustomerOrder(state,customer);
+    || state.workers.some(worker => worker.stallId === stall.id && worker.workRole === 'vendor' && workerOnDuty(worker))) return false;
+  acceptCustomerOrder(state,stall,customer);
   return completeSale(state,stall,customer);
 }
 
@@ -506,6 +556,31 @@ export const clayBank = () => clayPoint ??= waterSource(MINERAL_SUPPLY.clay.near
 export const clayReady = state => Math.max(0, (state.trade.clayReadyAt ?? 0) - state.time);
 
 export const tradeActions = {
+  enterExhibition(state,{stallId}) {
+    const stall = stallById(state,stallId);
+    const display = ESTATE_MODERN.exhibitionDisplay;
+    if (!stall || stall.exhibitionAward || !hasResearch(state,'exhibition')
+      || exhibitionVarieties(state,stall) < ESTATE_MODERN.exhibitionVarieties
+      || orderStock(state,stall,'apples') < display || orderStock(state,stall,'berries') < display
+      || stockCount(state,'apples') < display || stockCount(state,'berries') < display) return false;
+    adjustStock(state,'apples',-display);
+    adjustStock(state,'berries',-display);
+    stall.exhibitionAward = true;
+    state.trade.coins += ESTATE_MODERN.exhibitionPrize;
+    note(state,'Жюри наградило сад. У лавки установлен кубок выставки.','gold');
+    return true;
+  },
+  startMarketFair(state,{stallId}) {
+    const stall = stallById(state,stallId);
+    if (!stall || !stall.open || !hasResearch(state,'estateFair') || fairActive(state,stall)
+      || (stall.fairReadyAt ?? 0) > state.time || state.trade.coins < ESTATE_MODERN.fairCost) return false;
+    state.trade.coins -= ESTATE_MODERN.fairCost;
+    stall.fairUntil = state.time + ESTATE_MODERN.fairDurationMs;
+    stall.fairReadyAt = stall.fairUntil + ESTATE_MODERN.fairOrderMs;
+    stall.spawnAt = Math.min(stall.spawnAt,state.time);
+    note(state,'Ярмарка открыта. Гости приходят чаще и доплачивают за готовые товары.','coin');
+    return true;
+  },
   digRiverClay(state) {
     const { project, amount, cooldownMs } = MINERAL_SUPPLY.clay;
     if (!hasResearch(state,project) || clayReady(state) || riverDry(state)) return false;
@@ -569,7 +644,7 @@ export const tradeActions = {
   acceptOrder(state, { stallId, customerId }) {
     const stall = stallById(state,stallId);
     const customer = stall && frontCustomer(stall);
-    return customer?.id === customerId && acceptCustomerOrder(state, customer);
+    return customer?.id === customerId && acceptCustomerOrder(state, stall, customer);
   },
   fillOrder(state, { stallId, customerId }) {
     const stall = stallById(state,stallId);
@@ -687,8 +762,10 @@ export const tradeActions = {
   },
   glazeFarm(state, { orchardId }) {
     const farm = berryBounds(state,orchardId);
-    if (!farm || farm.glazed || !hasResearch(state,'farmGlass') || state.trade.coins < farmRules.glazedPrice) return false;
-    state.trade.coins -= farmRules.glazedPrice;
+    const discount = retrofitSampleDiscount(state,'glaze');
+    if (!farm || farm.glazed || !hasResearch(state,'farmGlass') || state.trade.coins < farmRules.glazedPrice - discount) return false;
+    state.trade.coins -= farmRules.glazedPrice - discount;
+    if (discount) spendRetrofitSample(state,'glaze');
     farm.glazed = true;
     return true;
   },
@@ -905,7 +982,7 @@ export function moveTradeJob(state, job, worker, stride, seconds, house, roads =
   for (const customer of orders) {
     if (customer.order.accepted || !customer.order.berries || mayOfferBerries(state)) {
       customer.order = vendorQuote(worker,customer.order);
-      acceptCustomerOrder(state, customer);
+      acceptCustomerOrder(state, stall, customer);
     }
   }
   job.until ??= state.time + Math.max(market.serviceMinimumMs,market.serviceBaseMs - worker.stats.handling * market.serviceHandlingMs) * market.serviceTimeFactor * perkEffect(worker,'service',1);

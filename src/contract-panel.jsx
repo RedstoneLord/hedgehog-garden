@@ -29,9 +29,10 @@ export function ContractPanel({ state,site,send }) {
   return <section className="contracts-panel">
     <h3>{offer.label}</h3>
     <p>Следующее отправление через {period(manifest.departAt - state.time)} · Срок заказа {period(manifest.deadline - state.time)}</p>
-    {!!manifest.missed && <p>Пропущено отправлений: {manifest.missed}. Груз остаётся здесь до следующего рейса.</p>}
+    {!!manifest.missed && <p>Пропущено отправлений: {manifest.missed}. {manifest.redirected ? 'Заказ перенаправлен на эту станцию.' : 'Груз ждёт следующего рейса.'}</p>}
+    {manifest.relay && <p>Перевозка со старой станции · {period(manifest.relay.until - state.time)}</p>}
     <div className="robot-card-grid">{Object.entries(offer.needs).map(([item,amount]) => {
-      const queued = incomingGoods(state,site.id,item);
+      const queued = incomingGoods(state,site.id,item) + (manifest.relay?.stock[item] ?? 0);
       const quota = remainingContract(state,site.id,item);
       return <div key={item} className="pixel-window industry-panel">
         <h4><Glyph name={GOODS[item].icon}/> {GOODS[item].label}</h4>

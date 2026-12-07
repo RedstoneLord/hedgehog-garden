@@ -23,7 +23,7 @@ export function PlotRetrofits({state,orchard,dispatch,preview,setPreview,startSw
     {keys.map(key => {
       const current = preview?.id === orchard.id && Number.isInteger(preview.layout);
       const layout = current ? preview.layout : Number(orchard.rows === 0);
-      const quote = retrofitQuote(orchard,key);
+      const quote = retrofitQuote(state,orchard,key);
       const options = retrofitOptions[key];
       const plan = key === 'rows' && current ? previewRows(state,orchard,plotBounds(state,orchard.id),layout) : null;
       const built = key !== 'rows' && orchard[key];
@@ -41,6 +41,7 @@ export function PlotRetrofits({state,orchard,dispatch,preview,setPreview,startSw
           </div></>}
         {key === 'rows' && orchard.rows !== undefined && <button type="button" className="pixel-button mini" onClick={startSwap}>Переставить растение</button>}
         {!built && (key !== 'rows' || current) && <>
+          {!!quote.discount && <p>Полевой образец экономит {quote.discount} монет.</p>}
           <p><Glyph name="coin"/> {quote.coins.toLocaleString('ru-RU')} {Object.entries(quote.goods).map(([item,amount]) =>
             <span key={item} title={GOODS[item].label}> · <Glyph name={GOODS[item].icon}/> {amount}</span>)}</p>
           <button type="button" className="pixel-button mini" disabled={!enough || key === 'rows' && (!plan?.placements || orchard.rows === layout)}

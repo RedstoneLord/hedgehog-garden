@@ -49,7 +49,7 @@ import { gardenGoals } from './garden-goals.js';
 import { GardenGoalCue, GardenGoalsScreen } from './garden-goals-screen.jsx';
 import { beginnerTask, STOCK_LESSON } from './tutorial.js';
 import { ResourceReceipts } from './resource-receipts.jsx';
-import { expeditionSites, expeditionStock, EXPEDITION_SALES, hasDiscovery, relicSite, riverDry, sightingInfo } from './expeditions.js';
+import { expeditionSites, expeditionStock, EXPEDITION_SALES, hasDiscovery, relicSite, retrofitSampleDiscount, riverDry, sightingInfo } from './expeditions.js';
 import { DryRiverBed, ExpeditionScreen, LandmarkArt, SightingArt, SightingScreen } from './expedition-screen.jsx';
 import { CropArt } from './item-art.jsx';
 import { encodeSave } from './save-format.js';
@@ -241,7 +241,8 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   if (kind === 'mountain') return <div className="map-item mountain-item" style={base}><MountainArt/></div>;
   if (kind === 'industry') {
     const site = item.site;
-    const driver = state.workers.find(worker => worker.id === item.riderId);
+    const robotDriver = state.robotics?.units.find(robot => robot.id === site.trip?.robotId);
+    const driver = robotDriver ? robotLook(robotDriver,robotGeneration(state)) : state.workers.find(worker => worker.id === item.riderId);
     const label = industryStationName(site);
     const operator = state.workers.find(worker => worker.id === (site.batch?.workerId ?? site.minerId)
       && distance(worker, site) < 28);
@@ -261,6 +262,8 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
   if (kind === 'stall') return <button type="button" className="map-item stall-item" style={base} data-range-owner={item.id}
     aria-label={`Открыть лавку ${item.ordinal}`} onClick={event => handlers.market(event,item)}>
     <MarketStallArt level={item.levels.sign} levels={item.levels} stock={item.stock}/>
+    {item.exhibitionAward && <Glyph className="market-event-prize" name="gold"/>}
+    {(item.fairUntil ?? 0) > state.time && <span className="market-fair-banner">Ярмарка</span>}
     {item.scientist && <strong className="scientist-marker" aria-label="Учёный ждёт">!</strong>}
     <span className="basket-label">Лавка {item.ordinal}</span>
     <ResourceReceipts receipts={receipts}/>
@@ -470,7 +473,8 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
       { ...peak, id: `mountain-${index}`, kind: 'mountain' },
     ]),
     ...industryStations(state).map(site => ({ ...site, site, motion:renderPath(site), riderId:riders.get(site.id), kind: 'industry' })),
-    ...(state.robotics?.units ?? []).map(robot => ({ ...robot, motion:renderPath(robot), kind:'robot' })),
+    ...(state.robotics?.units ?? []).filter(robot => !state.industry.tractors.some(site => site.trip?.robotId === robot.id))
+      .map(robot => ({ ...robot, motion:renderPath(robot), kind:'robot' })),
     ...sites.map(site => ({ ...site, site, kind:'research-site', student:trainingAt.get(site.id) })),
     ...state.trade.stalls.map((stall,index) => ({ ...stall, scientist: scientistWaiting && accountStall?.id === stall.id, kind:'stall', ordinal:index+1, stallId:stall.id, id:`stall-${stall.id}` })),
     ...state.trade.stalls.flatMap(stall => stall.customers.map(customer => ({ ...customer, motion:renderPath(customer), kind:'customer', person:customer.kind, id:`customer-${customer.id}` }))),
@@ -765,8 +769,8 @@ function Shop({ state, dispatch, mode, setMode, orchard, clearOrchard, sprinkler
       </div>;
     })}
     {farm && hasResearch(state,'farmGlass') && <button type="button" className="pixel-button shop-tool"
-      disabled={farm.glazed || state.trade.coins < FARM_BALANCE.glazedPrice} onClick={() => dispatch('glazeFarm',{orchardId:orchard.id})}>
-      {icon('water',farm.glazed ? 'Теплица установлена' : `Установить теплицу · ${FARM_BALANCE.glazedPrice} монет`)}
+      disabled={farm.glazed || state.trade.coins < FARM_BALANCE.glazedPrice - retrofitSampleDiscount(state,'glaze')} onClick={() => dispatch('glazeFarm',{orchardId:orchard.id})}>
+      {icon('water',farm.glazed ? 'Теплица установлена' : `Установить теплицу · ${FARM_BALANCE.glazedPrice - retrofitSampleDiscount(state,'glaze')} монет`)}
     </button>}
     {!orchard && hasDiscovery(state,'monolith') && !state.exploration.relic && <button type="button" className="pixel-button shop-tool"
       aria-pressed={mode === 'relic'} onClick={() => setMode(mode === 'relic' ? null : 'relic')}>

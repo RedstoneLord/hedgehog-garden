@@ -23,9 +23,9 @@ const tabs = [
 const motion = {idle:'Ожидает работу',offline:'Сеть недоступна',charging:'Зарядка',approach:'Идёт к станции',
   loading:'Загружает груз',working:'Работает',hauling:'Везёт груз'};
 const condition = {online:'В сети',water:'Нет охлаждения',power:'Нет питания'};
-const activity = {freight:'Доставка',craft:'Партия',mine:'Добыча угля',water:'Полив',serve:'Продажа',repair:'Ремонт',research:'Исследование',loading:'Погрузка',harvest:'Сбор урожая'};
+const activity = {freight:'Доставка',craft:'Партия',mine:'Добыча угля',water:'Полив',serve:'Продажа',repair:'Ремонт',research:'Исследование',loading:'Погрузка',harvest:'Сбор урожая',drive:'Рейс на тракторе'};
 const eventNames = {decision:'Выбор задачи',loaded:'Груз забран',delivered:'Груз доставлен',worked:'Работа завершена',
-  cancel:'Задача снята',recover:'Возврат груза',charge:'Зарядка',network:'Состояние сети',build:'Робот собран'};
+  cancel:'Задача снята',recover:'Возврат груза',charge:'Зарядка',network:'Состояние сети',build:'Робот собран',learned:'Новый замер'};
 const pretty = number => Math.floor(number).toLocaleString('ru-RU');
 const product = item => item === 'basket' ? 'Корзина' : GOODS[item]?.label ?? VARIETIES[item]?.label ?? activity[item] ?? '';
 const seconds = ms => Math.ceil(Math.max(0,ms) / 1000);
@@ -34,7 +34,7 @@ const clock = ms => [Math.floor(ms / 3600000),Math.floor(ms / 60000) % 60,Math.f
   .map(part => String(part).padStart(2,'0')).join(':');
 export const robotName = robot => `Робот №${robot.number}`;
 export const robotLook = (robot,generation) => ({ robotModel:generation, skin:0, quills:0,
-  left:robot.left, robotLight:robot.status !== 'offline' });
+  left:robot.left, robotLight:robot.status !== 'offline', robotState:robot.status, robotLow:robot.battery < ROBOTICS.safeCharge * 2 });
 
 function label(state,id) {
   const site = robotPoint(state,id);
@@ -114,7 +114,7 @@ function Forecast({ state,generation,onFocus }) {
       const manifest = state.contracts.active[site.id];
       const offer = CONTRACT_OFFERS[manifest.offer];
       const missing = Object.entries(offer.needs).filter(([item,amount]) =>
-        (manifest.stock[item] ?? 0) + incomingGoods(state,site.id,item) < amount).length;
+        (manifest.stock[item] ?? 0) + (manifest.relay?.stock[item] ?? 0) + incomingGoods(state,site.id,item) < amount).length;
       return <section className="robot-card" key={site.id}><h3><SiteLink state={state} id={site.id} onFocus={onFocus}/></h3>
         <p>{offer.label} · отправление через {duration(manifest.departAt - state.time)}</p>
         <p>{missing ? `Не хватает груза по ${missing} позициям` : 'Все позиции на станции или в пути'}</p>
@@ -145,7 +145,9 @@ function Memory({ state,onFocus }) {
       {routes.length ? <ul className="robot-rows">{routes.map(route => <li key={`${route.source}:${route.to}`}>
         <span><SiteLink state={state} id={route.source} onFocus={onFocus}/> → <SiteLink state={state} id={route.to} onFocus={onFocus}/></span>
         <span>{duration(route.ms)} · замеров: {route.samples}
-          {route.samples > 1 && route.spread >= 1000 && ` · разброс ≈ ${duration(route.spread)}`}</span>
+          {route.samples > 1 && route.spread >= 1000 && ` · разброс ≈ ${duration(route.spread)}`}
+          <small> · {duration(state.time - route.last)} назад</small></span>
+        {route.usable && route.samples === 1 && <small>Пока один замер</small>}
         {!route.usable && <small>Нужен новый замер</small>}
       </li>)}</ul> : <p className="robot-caption">Первый доставленный груз добавит маршрут в память сети.</p>}
     </section>
@@ -176,11 +178,12 @@ function Log({ state, units, initialSite, onFocus }) {
     && (site === 'all' || event.from === site || event.to === site)
     && (filter === 'all' || (filter === 'decisions' ? ['decision','cancel','recover'].includes(event.type)
       : filter === 'results' ? ['loaded','delivered','worked'].includes(event.type)
+        : filter === 'learning' ? event.type === 'learned'
         : ['network','charge','build'].includes(event.type)))).reverse();
   return <section className="robot-card">
     <div className="robot-filters">
       <GameSelect label="Робот" options={[{value:'all',label:'Вся сеть'},...units.map(robot => ({value:robot.id,label:robotName(robot)}))]} value={unit} onChange={setUnit}/>
-      <GameSelect label="Записи" options={[['all','Все записи'],['decisions','Решения'],['results','Результаты'],['power','Сеть и зарядка']]
+      <GameSelect label="Записи" options={[['all','Все записи'],['decisions','Решения'],['results','Результаты'],['learning','Замеры'],['power','Сеть и зарядка']]
         .map(([value,label]) => ({value,label}))} value={filter} onChange={setFilter}/>
       <GameSelect label="Станция" options={[{value:'all',label:'Все станции'},
         ...locations.map(id => ({value:id,label:label(state,id)}))]} value={site} onChange={setSite}/>

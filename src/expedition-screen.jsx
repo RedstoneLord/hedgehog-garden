@@ -1,7 +1,7 @@
 import { EXPEDITION_BALANCE } from './config.js';
 import { useEffect, useRef, useState } from 'react';
 import { AppleTree, BasketArt, Glyph, HedgeSprite, HouseArt } from './art.jsx';
-import { DISCOVERY_USE, expeditionAvailable, expeditionRequirements, expeditionUnlocked, expeditionWalkProgress, hasDiscovery, LANDMARKS } from './expeditions.js';
+import { DISCOVERY_USE, expeditionAvailable, expeditionRequirements, expeditionUnlocked, expeditionWalkProgress, fieldSampleOptions, hasDiscovery, LANDMARKS } from './expeditions.js';
 import { discoveredGoods, GOODS, stockCount } from './industry.js';
 import { EXPEDITION_CROPS } from './orchard.js';
 import { researchUnlocked } from './commission.js';
@@ -149,6 +149,7 @@ function ExpeditionLog({ entries = [], start }) {
 export function ExpeditionScreen({ state, id, dispatch, onClose }) {
   const dialog = useRef(null);
   const [party,setParty] = useState([]);
+  const [sample,setSample] = useState('');
   const [hours,setHours] = useState(EXPEDITION_BALANCE.routineHours[1] ?? EXPEDITION_BALANCE.routineHours[0]);
   const [reserve,setReserve] = useState(0);
   const site = LANDMARKS[id];
@@ -162,6 +163,8 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
   const mystery = site.specimen && !researchUnlocked(state) || ['ruin','mill','cache','pass','survey'].includes(id) && !state.industry.unlocked;
   const known = new Set(discoveredGoods(state));
   const supplies = Object.entries(site.provisions);
+  const samples = fieldSampleOptions(state,id);
+  const objective = samples.some(([key]) => key === sample) ? sample : '';
   const workers = (trip?.ids ?? party).map(id => state.workers.find(worker => worker.id === id));
   const ready = open && party.length === site.crew && workers.every(expeditionAvailable)
     && supplies.every(([item,amount]) => stockCount(state,item) >= amount);
@@ -209,6 +212,10 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
             <li key={key} className={stockCount(state,key) < count ? 'shortage' : ''}><Glyph name={known.has(key) ? GOODS[key].icon : 'lock'}/><span>{known.has(key) ? GOODS[key].label : 'Неизвестный припас'}
               {missing.includes(key) && <small>Ещё не получено из хозяйства</small>}</span><strong>{stockCount(state,key)}/{count}</strong></li>)}</ul>}
           {open && <>
+            {!!samples.length && <GameSelect label="Задание полевой лаборатории" value={objective} onChange={setSample}
+              options={[{value:'',label:'Обычная вылазка'},...samples.map(([key,item]) => ({
+                value:key,label:`${item.label} · скидка ${item.discount} монет`,
+              }))]}/>}
             <fieldset className="expedition-party"><legend>Кто пойдёт · {party.length}/{site.crew}</legend>{state.workers.map(worker => {
               const checked = party.includes(worker.id);
               return <label key={worker.id}><input type="checkbox" checked={checked}
@@ -216,7 +223,8 @@ export function ExpeditionScreen({ state, id, dispatch, onClose }) {
                 onChange={() => setParty(checked ? party.filter(value => value !== worker.id) : [...party,worker.id])}/>
                 <HedgeSprite hedge={worker}/><span>{worker.name}</span></label>;
             })}</fieldset>
-            <button type="button" className="pixel-button expedition-send" disabled={!ready} onClick={() => dispatch('sendExpedition',{site:id,ids:party})}>
+            <button type="button" className="pixel-button expedition-send" disabled={!ready}
+              onClick={() => dispatch('sendExpedition',{site:id,ids:party,sample:objective || undefined})}>
               <Glyph name="track"/> Отправить экспедицию</button>
           </>}
         </section>}

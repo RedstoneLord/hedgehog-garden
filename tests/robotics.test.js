@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { act, advance, importGame, newGame } from '../src/game.js';
 import { ROBOTICS } from '../src/config.js';
 import { SCIENTIST_GOODS } from '../src/commission.js';
-import { adjustStock, housingCapacity, incomingGoods } from '../src/industry.js';
+import { adjustStock, housingCapacity, incomingGoods, startRobotProduction } from '../src/industry.js';
 import { centerStatus, learnedRoutes, robotGeneration, robotLimit, workshopForecast } from '../src/robotics.js';
 
 const riverbank = { x:2915,y:1383 };
@@ -124,4 +124,41 @@ test('robot construction and charging remain separate from animal job assignment
   assert.equal(state.research.sites[0].extraDock,true);
   for (let i=0;i<320;i++) state = advance(state,85);
   assert.deepEqual(state.workers.map(({id,workRole,orchardId,siteId}) => ({id,workRole,orchardId,siteId})),baseline);
+});
+
+test('a late robot drives a fueled tractor through a saved contract delivery', () => {
+  let state = build(estate('robotPlanning','robotNetwork'));
+  state = act(state,'buildIndustry',{kind:'tractor',point:{x:2925,y:1300}});
+  state = act(state,'buildIndustry',{kind:'truckStop',point:{x:3075,y:1375}});
+  const [tractor] = state.industry.tractors;
+  const [truck] = state.industry.truckStops;
+  tractor.tank = 160;
+  state = act(state,'acceptContract',{id:truck.id,key:'pantry'});
+  adjustStock(state,'apples',1000);
+  state = advanceUntil(state,next => next.industry.tractors[0].trip?.loaded);
+  assert.equal(state.industry.tractors[0].trip.robotId,state.robotics.units[0].id);
+  state = saveLoad(state);
+  assert.ok(state);
+  state = advanceUntil(state,next => next.robotics.logs.some(entry => entry.type === 'worked' && entry.kind === 'drive'));
+  assert.equal(state.contracts.active[truck.id].stock.apples,96);
+  assert.ok(state.robotics.logs.some(entry => entry.type === 'learned' && entry.robot === state.robotics.units[0].id));
+});
+
+test('a late robot assists a factory batch during the assigned maker’s rest', () => {
+  let state = build(estate('robotPlanning','robotNetwork'));
+  state = act(state,'buildIndustry',{kind:'workshop',point:{x:2925,y:1575}});
+  const [site] = state.industry.workshops;
+  const [robot] = state.robotics.units;
+  site.level = 3;
+  site.batch = {key:site.recipe,method:'factory',amount:3,until:state.time+10_000};
+  const recruited = act({...state,apples:150},'unlock');
+  const [maker] = recruited.workers;
+  const [factory] = recruited.industry.workshops;
+  Object.assign(maker,{siteId:factory.id,workRole:'maker'});
+  assert.equal(startRobotProduction(recruited,factory,'craft',robot.id),false);
+  maker.sleepUntil = recruited.time+30_000;
+  assert.equal(startRobotProduction(recruited,factory,'craft',robot.id),true);
+  assert.equal(factory.batch.until,recruited.time+10_000*ROBOTICS.assistedBatchFactor);
+  assert.equal(factory.batch.amount,3);
+  assert.equal(maker.siteId,factory.id);
 });

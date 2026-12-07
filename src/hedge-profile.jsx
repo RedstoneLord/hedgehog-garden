@@ -1,4 +1,5 @@
 import { GOODS } from './config.js';
+import { WORK_METRICS } from './worker-records.js';
 import { statDescription } from './discovery-copy.js';
 import { researchUnlocked } from './commission.js';
 import { researchSite, researchSites, stationLabel } from './research.js';
@@ -209,7 +210,10 @@ export function HedgeProfile({ state, worker, dispatch, onLocate, onAssign, onIn
     </section>)}
     {worker.trainingPerk && <button className="pixel-button mini" type="button"
       onClick={() => dispatch('declineTrainingPerk',{id:worker.id})}>Отклонить перк с тренировки</button>}
-    {worker.lastMeal && <p>Последняя еда · {GOODS[worker.lastMeal]?.label ?? 'Обед'}</p>}
+    {worker.lastMeal && <div><p>Последняя еда · {GOODS[worker.lastMeal]?.label ?? 'Обед'}</p>
+      {Object.keys(worker.mealWork ?? {}).length > 0 && <p>За смену после обеда · {Object.entries(worker.mealWork)
+        .filter(([key]) => Object.hasOwn(WORK_METRICS,key)).map(([key,value]) => `${WORK_METRICS[key]}: ${Math.round(value)}`).join(' · ')}</p>}
+    </div>}
     <JobAdvice places={places} worker={worker}/>
     {researchUnlocked(state) && <section className="profile-assignment">
       {worker.retirePending ? <p>Заканчивает рейс перед отдыхом.</p> : confirm ? <>

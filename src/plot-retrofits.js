@@ -5,6 +5,7 @@ import { isBerryOrchard, orchardById, packBasket, basketLimit, fruitCount } from
 import { hasResearch } from './research.js';
 import { distance } from './routes.js';
 import { terrainKind } from './terrain.js';
+import { retrofitSampleDiscount, spendRetrofitSample } from './expeditions.js';
 
 export const retrofitOptions = {
   rootstock:{ name:'Сильные подвои',icon:'graft',project:'strongRootstock' },
@@ -62,8 +63,10 @@ function applyRows(state,orchard,plan,layout) {
   }
 }
 
-export function retrofitQuote(orchard,key) {
-  return {...rules[key],coins:orchard[key] !== undefined && key === 'rows' ? rules.rows.changeCoins : rules[key].coins};
+export function retrofitQuote(state,orchard,key) {
+  const switching = orchard[key] !== undefined && key === 'rows';
+  const discount = switching ? 0 : retrofitSampleDiscount(state,key);
+  return {...rules[key],coins:switching ? rules.rows.changeCoins : rules[key].coins - discount,discount};
 }
 
 export const retrofitActions = {
@@ -74,9 +77,10 @@ export const retrofitActions = {
       || key === 'rows' && (![0,1].includes(layout) || orchard.rows === layout)) return false;
     const plan = key === 'rows' && previewRows(state,orchard,gardenBounds(id),layout);
     if (plan && !plan.placements) return false;
-    const {coins,goods} = retrofitQuote(orchard,key);
+    const {coins,goods,discount} = retrofitQuote(state,orchard,key);
     if (state.trade.coins < coins || Object.entries(goods).some(([item,amount]) => stockCount(state,item) < amount)) return false;
     state.trade.coins -= coins;
+    if (discount) spendRetrofitSample(state,key);
     for (const [item,amount] of Object.entries(goods)) adjustStock(state,item,-amount);
     if (key === 'rows') applyRows(state,orchard,plan,layout);
     else {
@@ -124,7 +128,7 @@ export function updateLoadingYards(state, powered) {
     if (!orchard.yard) continue;
     const stage = orchard.yard + Number(state.upgrades.includes('reinforcedPallets'));
     orchard.readyStaged = Math.min(orchard.readyStaged ?? 0,orchard.ready.length);
-    if (powered(state,orchard.basket) && orchard.ready.length > orchard.readyStaged && orchard.readyStaged < stage) {
+    if (powered(state,orchard.basket,orchard) && orchard.ready.length > orchard.readyStaged && orchard.readyStaged < stage) {
       orchard.yardReadyAt ??= state.time + rules.yard.transferMs;
       if (state.time >= orchard.yardReadyAt) {
         orchard.readyStaged++;

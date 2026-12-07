@@ -10,6 +10,11 @@ export function noteRobotEvent(state, entry) {
   if (history.length > ROBOTICS.historyLimit) history.splice(0, history.length - ROBOTICS.historyLimit);
 }
 
+export function workerOnDuty(worker) {
+  return worker.sleepUntil === null && worker.stamina > 0 && !worker.train && !worker.expeditionId
+    && !worker.pairing && !worker.stayAt && !worker.retirePending && !worker.pendingAssignment;
+}
+
 export function blendObservation(previous, sample, online) {
   const weight = Math.min(.8, ROBOTICS.learningAlpha * (1 + Math.max(0,online - 1) * ROBOTICS.learningPerCenter));
   return previous == null ? sample : previous + (sample - previous) * weight;

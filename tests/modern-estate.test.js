@@ -70,6 +70,32 @@ test('a load in transit for a cancelled contract is returned and never charged a
   assert.deepEqual(state.contracts.active[id].stock,{});
 });
 
+test('a dry river reroutes a compatible order and its freight without duplicating cargo', () => {
+  let state = withResearch(estate(),'transferNetwork');
+  state = act(state,'buildIndustry',{kind:'truckStop',point:{x:3075,y:1375}});
+  state = act(state,'buildIndustry',{kind:'riverPort',point:{x:2925,y:1300}});
+  const [truck] = state.industry.truckStops;
+  const [port] = state.industry.riverPorts;
+  state = act(state,'acceptContract',{id:port.id,key:'pantry'});
+  state = act(state,'supplyContract',{id:port.id,item:'apples'});
+  const manifest = state.contracts.active[port.id];
+  const trip = deliveryOffers(state,35).find(offer => offer.item === 'apples' && offer.to === port.id);
+  assert.ok(loadFreight(state,trip));
+  state.workers[0].freight = {...trip,loaded:true,more:[]};
+  state.time = manifest.departAt;
+  advanceContracts(state,true);
+  assert.equal(state.contracts.active[port.id],undefined);
+  assert.equal(state.contracts.active[truck.id].serial,manifest.serial);
+  assert.equal(state.workers[0].freight.to,truck.id);
+  state = importGame(JSON.stringify(state));
+  assert.ok(state);
+  const relay = state.contracts.active[truck.id].relay;
+  state.time = relay.until;
+  advanceContracts(state,true);
+  unloadFreight(state,state.workers[0].freight);
+  assert.equal(state.contracts.active[truck.id].stock.apples,80+trip.amount);
+});
+
 test('rebuilding and swapping fixed rows preserves each plant after saving', () => {
   let state = withResearch(estate(),'plantingRows');
   const orchard = state.orchards[0];
@@ -111,6 +137,31 @@ test('a powered yard frees the work basket after its transfer delay and stops wh
   updateLoadingYards(state,() => true);
   assert.equal(spaceForFruit(orchard),0);
   assert.equal(orchard.ready.length,2);
+});
+
+test('a connected loading yard draws power and cuts median wait in an otherwise identical orchard', () => {
+  let state = withResearch(estate(),'electricity','poweredLoading','loadingYard');
+  const {x,y} = state.orchards[0].basket;
+  state = act(state,'buildResearch',{kind:'generator',point:{x:x-130,y:y+60}});
+  state.research.sites[0].stock.coal = 500;
+  state = act(state,'assignRole',{id:state.workers[0].id,role:'haul'});
+  state = advance(state,100);
+  const medianWait = yard => {
+    let copy = structuredClone(state);
+    if (yard) copy.orchards[0].yard = 1;
+    const waits = [];
+    for (let wave = 0; wave < 12; wave++) {
+      const start = copy.time;
+      const capacity = basketLimit(copy.orchards[0]);
+      assert.equal(stageFruit(copy.orchards[0],'red',capacity,start),capacity);
+      for (let tick = 0; tick < 500 && !spaceForFruit(copy.orchards[0]); tick++) copy = advance(copy,100);
+      waits.push(copy.time-start);
+      for (let tick = 0; tick < 500 && copy.apples < state.apples+(wave+1)*capacity; tick++) copy = advance(copy,100);
+      assert.equal(copy.apples,state.apples+(wave+1)*capacity);
+    }
+    return waits.sort((a,b) => a-b)[6];
+  };
+  assert.ok(medianWait(true) <= medianWait(false)/2);
 });
 
 test('the electricity network can be brought back by an autonomous generator repair', () => {

@@ -162,3 +162,6 @@
 @media (prefers-reduced-motion: reduce) {
   .market-awning, .market-lantern { animation: none; }
 }
+.market-scene-stall > .market-event-prize { position:absolute; bottom:10%; right:8%; width:12%; height:auto; }
+.market-fair-banner { position:absolute; top:7%; left:50%; transform:translateX(-50%); padding:.3em .65em; color:#ffe7a4; background:#682e42; border:2px solid #e4a957; }
+.map-item .market-event-prize { width:20px; right:0; bottom:6px; }

@@ -6,6 +6,8 @@ import { CUSTOMERS } from '../src/customers.js';
 import { basketLimit, berryBounds, BERRY_ORCHARD, FOREST_BASKET, FOREST_ORCHARD, HOUSE } from '../src/orchard.js';
 import { advanceCustomers, BERRY_OFFER_DELAY, canServe, farmAvailable, farmSite, frontCustomer, GLOBAL_UPGRADES, globalUpgradePrice, landPrice, landSite, marketSite, moveTradeJob, orderPayment, PERMIT_PRICE, queueCapacity, stallPrice } from '../src/trade.js';
 import { FOREST_CLEARING, riverDistance, terrainKind, TRADE_GATES, TRADE_ROADS } from '../src/terrain.js';
+import { SCIENTIST_GOODS } from '../src/commission.js';
+import { ESTATE_MODERN } from '../src/config.js';
 
 const stallSpot = { x: 3090, y: 1350 };
 const secondSpot = { x: 1300, y: 1340 };
@@ -121,7 +123,7 @@ test('global coin upgrades apply across the map and persist separately from stal
   assert.deepEqual(importGame(JSON.stringify(old)).trade.globalUpgrades, {});
 });
 
-test('the larger roster yields distinct walking visitors before the first berry commission', () => {
+test('the larger roster yields distinct walking visitors before wild berries appear', () => {
   const common = Object.keys(CUSTOMERS).filter(id => !CUSTOMERS[id].regular && !CUSTOMERS[id].unique);
   assert.equal(common.length, 25);
   assert.ok(common.every(id => looks[CUSTOMERS[id].look]));
@@ -149,7 +151,7 @@ test('the larger roster yields distinct walking visitors before the first berry 
   }
 });
 
-test('regular travelers and special guests offer berry orders after discovery even with empty stock', () => {
+test('regular travelers and special guests cap berry requests to current stock', () => {
   const normal = Object.keys(CUSTOMERS).filter(id => !CUSTOMERS[id].regular && !CUSTOMERS[id].unique);
   const special = Object.keys(CUSTOMERS).filter(id => CUSTOMERS[id].unique);
   for (const [id, roster, added, roll, apples, berries] of [
@@ -163,6 +165,7 @@ test('regular travelers and special guests offer berry orders after discovery ev
       const state = withStall();
       state.trade.sales = 1;
       state.trade.berryKnown = known;
+      state.trade.berries = known ? 5 : 0;
       const stall = state.trade.stalls[0];
       state.time = stall.spawnAt;
       const eligibleCount = roster.length + added - (!known && added ? 2 : 0);
@@ -170,7 +173,7 @@ test('regular travelers and special guests offer berry orders after discovery ev
       advanceCustomers(state, 0, () => rolls.shift() ?? .99);
       const guest = stall.customers[0];
       assert.equal(guest.kind, id);
-      assert.equal(guest.order.berries, known ? berries : 0);
+      assert.equal(guest.order.berries, known ? Math.min(5,berries) : 0);
       if (known) assert.equal(guest.order.apples, apples);
       assert.equal(guest.order.commission, false);
     }
@@ -425,22 +428,15 @@ test('accepted mixed orders wait for both apples and berries to be brought from 
   assert.equal(act(state, 'fillOrder', fields).trade.sales, 1);
 });
 
-test('a real berry commission reveals wild sites, upgrades unlock the farm, and watering precedes harvest', () => {
+test('wild berries appear without an impossible order, and watering precedes the farm harvest', () => {
   let state = withStall();
   assert.equal(state.trade.wild.length,0);
   state = advance(state, BERRY_OFFER_DELAY - 1);
   assert.ok(state.trade.stalls[0].customers.every(customer => customer.order.berries === 0));
   assert.equal(state.trade.berryKnown, false);
-  state = until(state, current => frontCustomer(current.trade.stalls[0]));
-  state = fulfill(state);
-  state = until(state, current => frontCustomer(current.trade.stalls[0])?.order.berries);
-  const commission = frontCustomer(state.trade.stalls[0]);
-  assert.equal(commission.kind,'agatha');
-  assert.equal(commission.order.berries,50);
-  assert.equal(state.trade.berryKnown,false);
-  assert.equal(state.trade.wild.length,0);
+  state = advance(state, 1);
   const stallId = state.trade.stalls[0].id;
-  state = act(state,'acceptOrder',{stallId,customerId:commission.id});
+  assert.ok(state.trade.stalls[0].customers.every(customer => !customer.order.berries));
   assert.equal(state.guide.key,'wildBerries');
   assert.ok(state.trade.wild.length);
   const worker = state.workers[0];
@@ -488,23 +484,58 @@ test('a real berry commission reveals wild sites, upgrades unlock the farm, and 
   assert.deepEqual(restored,state);
 });
 
-test('a vendor accepts the first berry commission with no berries in stock', () => {
+test('customers book only uncommitted stock and recheck it on arrival', () => {
+  const state = withStall();
+  const stall = state.trade.stalls[0];
+  state.apples = 3;
+  state.time = stall.spawnAt;
+  advanceCustomers(state,0,() => .5);
+  assert.equal(stall.customers[0].order.apples,3);
+  assert.equal(stall.customers[0].order.berries,0);
+  state.time = stall.spawnAt;
+  advanceCustomers(state,0,() => .5);
+  assert.equal(stall.customers.length,1);
+  state.apples = 1;
+  advanceCustomers(state,200,() => .5);
+  assert.equal(stall.customers[0].order.apples,1);
+  assert.equal(stall.customers[0].phase,'queue');
+});
+
+test('out-of-stock workshop goods are excluded and a small restock can sell', () => {
+  const state = withStall();
+  const stall = state.trade.stalls[0];
+  state.apples = 0;
+  state.industry.knownProducts = ['pie','bread'];
+  state.time = stall.spawnAt;
+  advanceCustomers(state,0,() => .5);
+  assert.equal(stall.customers.length,0);
+  state.industry.stock.bread = 2;
+  state.time = stall.spawnAt;
+  advanceCustomers(state,0,() => .5);
+  assert.equal(stall.customers[0].order.bread,2);
+  assert.equal(stall.customers[0].order.pie,undefined);
+});
+
+test('the exhibition earns a permanent trophy and a fair boosts an in-stock order', () => {
   let state = withStall();
-  const stallId = state.trade.stalls[0].id;
-  state = advance(state, BERRY_OFFER_DELAY);
-  state = until(state, current => frontCustomer(current.trade.stalls[0])?.order.berries);
-  const commission = frontCustomer(state.trade.stalls[0]);
-  assert.equal(state.trade.berryKnown, false);
-  assert.equal(state.trade.stalls[0].stock.berries, 0);
-  state = act(state, 'assignStall', { id: state.workers[0].id, stallId });
-  state = act(state, 'assignRole', { id: state.workers[0].id, role: 'vendor' });
-  state = until(state, current => current.trade.berryKnown);
-  assert.equal(frontCustomer(state.trade.stalls[0]).id, commission.id);
-  assert.equal(frontCustomer(state.trade.stalls[0]).order.accepted, true);
-  assert.equal(state.trade.sales, 0);
-  assert.equal(state.trade.stalls[0].id, stallId);
-  assert.ok(state.trade.wild.length);
-  assert.equal(importGame(JSON.stringify(state)).trade.firstStallAt, 0);
+  state.trade.berryKnown = true;
+  state.trade.berries = 20;
+  state.trade.coins = 1000;
+  state.scientist = {stage:'complete',bank:{...SCIENTIST_GOODS},intake:{},intakeUntil:0};
+  state.research = {projects:['exhibition','estateFair'],sites:[],progress:{}};
+  const {id:stallId,x,y} = state.trade.stalls[0];
+  for (const variety of ['red','gold','berry','pear']) state.trees.push({x,y,variety,fruit:1});
+  state = act(state,'enterExhibition',{stallId});
+  assert.equal(state.trade.stalls[0].exhibitionAward,true);
+  assert.equal(state.trade.berries,20-ESTATE_MODERN.exhibitionDisplay);
+  assert.equal(act(state,'enterExhibition',{stallId}),state);
+  state.industry.stock.bread = 4;
+  state = act(state,'startMarketFair',{stallId});
+  const stall = state.trade.stalls[0];
+  advanceCustomers(state,0,() => .5);
+  assert.equal(stall.customers[0].order.bread,4);
+  assert.match(stall.customers[0].order.line,/для ярмарки/);
+  assert.equal(act(state,'startMarketFair',{stallId}),state);
 });
 
 test('0.3.1 storage migrates without shifting existing coordinates or changing apple balances', () => {

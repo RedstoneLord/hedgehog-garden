@@ -244,6 +244,9 @@ export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping =
               d="M5 6h3V5h2V4h1v2H9v1H5zM10 8h1v1h-1zm5-2h1v2h-1z"/>}
             <path fill={hedge.robotLight ? robot.light : D} d={hedge.robotModel === 1 ? 'M9 9h2v2H9zM5 9h1v2H5zm2 0h1v2H7z'
               : hedge.robotModel === 2 ? 'M5 9h6v1H5zm1 2h4v1H6z' : 'M5 9h3V8h1v2h2v1H8v-1H5z'}/>
+            {hedge.robotState === 'charging' ? <path fill="#d3f28a" d="M7 1h2L8 3h2L7 6l1-2H6z"/>
+              : hedge.robotState === 'working' || hedge.robotState === 'loading' ? <path fill="#ffe38d" d="M8 1h1v1h1v1H9v1H8V3H7V2h1z"/>
+              : hedge.robotLow ? <path fill="#fa815b" d="M6 2h5v3H6zm1 1v1h1V3z" fillRule="evenodd"/> : null}
           </g>}
           {hedge.pose === 2 && !hidden && <path fill={M} shapeRendering="crispEdges" d="M17 11h2v1h-2z"/>}
           {speaking && !hidden && <g className="hedge-mouth" fill={O} shapeRendering="crispEdges">

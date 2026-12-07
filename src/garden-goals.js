@@ -30,7 +30,7 @@ export function gardenGoals(state) {
 
   const goals = [];
   if (!industry.unlocked) {
-    const berryRequest = trade.stalls.find(stall => stall.customers.some(customer => customer.phase === 'queue' && customer.order.berries > 0));
+    const berryRequest = !trade.berryKnown && trade.stalls.find(stall => stall.customers.some(customer => customer.phase === 'queue' && customer.order.berries > 0));
     if (trade.marketUpgrades < FARM_BALANCE.upgradesToBuy) goals.push(goal('market-upgrades', 'Купи улучшения лавки',
       'Открой торговую лавку и выбери нужные улучшения. Чтобы держать фрукты на прилавке даже между заказами, назначь ёжика снабженцем.',
       { kind:'market', id:market.id, label:'Торговая лавка' }, counter(trade.marketUpgrades, FARM_BALANCE.upgradesToBuy, 'улучшения')));
@@ -38,9 +38,9 @@ export function gardenGoals(state) {
       goals.push(farmAvailable(state)
         ? goal('farm', 'Поставь первую ферму', 'Купи ферму и поставь её на свободной поляне. Посади кусты, набери воду у реки и полей посадки. Полив можно поручить ёжику.',
           { kind:'placement', mode:'farm', label:'Выбрать место' }, counter(trade.coins, landPrice(state,true), 'монет'))
-        : goal('berry-order', berryRequest ? 'Прими заказ на ягоды' : 'Дождись нового заказа',
+        : goal('berry-order', berryRequest ? 'Прими заказ на ягоды' : 'Продолжай торговлю',
           berryRequest ? 'В лавке ждёт гость, который ищет ягоды. Прими его заказ, чтобы найти дикие кусты.'
-            : 'Продолжай продавать яблоки. Через некоторое время один из гостей принесёт новый заказ.',
+            : 'Продавай яблоки. Вскоре Картошка расскажет о новой находке.',
           { kind:'market', id:(berryRequest ?? market).id, label:'Торговая лавка' }));
     }
     if (trade.coins >= PRODUCTION_PRICE) {

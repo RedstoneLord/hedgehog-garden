@@ -49,6 +49,7 @@ export function effectAreas(state, item) {
       const perks = workerPerks(item);
       if (perks.includes('rainmaker')) add(FARM_BALANCE.waterRadius,'Дождевик','water');
       if (perks.includes('bridgekeeper')) add(WORKER_BALANCE.basketAuraRadius,'Мастер корзинки','work');
+      if (perks.includes('crewChief')) add(WORKER_BALANCE.basketAuraRadius,'Бригадир сбора','work');
       if (perks.includes('steadyCurrent')) add(POWER_BALANCE.currentProtectionRadius,'Ровный Ток','power');
       if (perks.includes('orchardEye')) {
         const job = state.jobs.find(job => job.kind === 'pick' && job.workers.includes(item.id));

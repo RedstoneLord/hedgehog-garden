@@ -1079,6 +1079,7 @@ function startSleep(state, worker) {
       adjustStock(state,meal,-1,home);
       recordWork(state,worker,'meals',1);
       worker.lastMeal = meal;
+      worker.mealWork = {};
     }
   }
   worker.sleepUntil = state.time + (state.upgrades.includes('naps') ? workerBalance.napMs : workerBalance.sleepMs) * (1 - globalUpgradeBonus(state, 'teahouse')) * (state.upgrades.includes('shiftPlanning') ? workerBalance.shiftPlanningSleep : 1) * perkEffect(worker, 'rest', 1) * (state.upgrades.includes('orchardTeams') ? workerBalance.teamSleep : 1) * (hasResearch(state,'recovery') ? workerBalance.recoverySleep : 1) * (loungeNear(state,worker) ? workerBalance.loungeSleep : 1)
@@ -1164,24 +1165,37 @@ function dispatchBasket(state, orchard, idle) {
 }
 
 function applyFruitHandoffs(state) {
-  if (!state.workers.some(worker => perkEffect(worker,'handoff'))) return;
+  if (!state.workers.some(worker => perkEffect(worker,'handoff') || perkEffect(worker,'crew'))) return;
   const busy = new Set(state.jobs.flatMap(job => job.workers));
   for (const job of state.jobs) {
-    if (job.kind !== 'pick' || job.phase !== 'basket' || job.workers.length !== 1 || !job.load || job.handedOff) continue;
+    if (job.kind !== 'pick' || job.phase !== 'basket' || job.workers.length !== 1 || !job.load
+      || (job.handoffAt ?? 0) > state.time) continue;
     const original = state.workers.find(worker => worker.id === job.workers[0]);
     const orchard = orchardById(state,job.orchardId);
-    if (!original || !orchard || original.stamina > staminaLimit(state,original)*.35) continue;
+    if (!original || !orchard) continue;
+    const leader = state.workers.find(worker => worker.orchardId === orchard.id && perkEffect(worker,'crew')
+      && worker.sleepUntil === null && worker.stamina > 0 && !worker.train && !worker.expeditionId && !worker.stayAt
+      && distance(worker,original) <= workerBalance.basketAuraRadius);
+    const relay = leader && !job.waitingForBasket && (job.relayCount ?? 0) < ESTATE_MODERN.harvestRelayLimit;
+    if (!relay && (job.handedOff || original.stamina > staminaLimit(state,original)*.35)) continue;
     const receiver = state.workers.find(worker => worker.orchardId === orchard.id && ['collect','auto'].includes(worker.workRole)
-      && !busy.has(worker.id) && worker.sleepUntil === null && worker.stamina > original.stamina && !worker.train && !worker.pairing
-      && !worker.expeditionId && !worker.retirePending && !worker.stayAt && perkEffect(worker,'handoff')
-      && distance(worker,original) <= ESTATE_MODERN.handoffDistance && distance(worker,orchard.basket) < distance(original,orchard.basket)
+      && !busy.has(worker.id) && worker.sleepUntil === null && (relay ? worker.stamina > 0 : worker.stamina > original.stamina) && !worker.train && !worker.pairing
+      && !worker.expeditionId && !worker.retirePending && !worker.pendingAssignment && !worker.stayAt
+      && (relay || perkEffect(worker,'handoff'))
+      && distance(worker,original) <= ESTATE_MODERN.handoffDistance && distance(worker,orchard.basket) + 10 < distance(original,orchard.basket)
       && planGardenWalk(state,worker,orchard.basket));
     if (!receiver) continue;
     job.workers = [receiver.id];
     job.routes = {};
     job.handedOff = true;
+    job.handoffAt = state.time + 850;
     busy.add(receiver.id);
-    receiver.perkCue = workerPerks(receiver).includes('distantPartner') ? 'distantPartner' : 'handoff';
+    if (relay) {
+      job.relayCount = (job.relayCount ?? 0) + 1;
+      original.perkCue = leader.perkCue = 'crewChief';
+      original.perkCueUntil = leader.perkCueUntil = state.time + 900;
+    }
+    receiver.perkCue = relay ? 'crewChief' : workerPerks(receiver).includes('distantPartner') ? 'distantPartner' : 'handoff';
     receiver.perkCueUntil = state.time + 900;
   }
 }
@@ -1317,12 +1331,12 @@ export function advance(state, elapsed) {
   waterByPerk(next);
   advanceScientist(next);
   advanceCustomers(next, elapsed / 1000, random);
-  updateLoadingYards(next,poweredNear);
   moveJobs(next, elapsed / 1000);
   assignJobs(next, elapsed / 1000);
   advanceResearch(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), (tree,stored) => {
     if (stored || !riverDry(next)) startCropGrowth(next,tree);
   },(worker,job) => uniqueWork(next,worker,job));
+  updateLoadingYards(next,(_state,_point,orchard) => orchard.yardPower >= .5);
   advanceIndustry(next, elapsed / 1000, deposit, (actor, target) => planGardenWalk(next, actor, target));
   advanceRobotics(next,elapsed / 1000,{plan:(actor,target) => planGardenWalk(next,actor,target),
     deposit,water:tree => startCropGrowth(next,tree),harvest:(tree,amount) => pick(next,tree,amount)});

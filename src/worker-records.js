@@ -5,9 +5,13 @@ export const WORK_METRICS = {
 };
 const bucketTime = 15_000;
 const hour = 3_600_000;
+export const mealWorkMetrics = ['picked','delivered','crafted','served','mined','watered','research','repairs'];
 
 export function recordWork(state, worker, metric, amount) {
   if (!worker || !(amount > 0)) return;
+  if (worker.mealWork && worker.sleepUntil === null && worker.mealUntil > state.time && mealWorkMetrics.includes(metric)) {
+    worker.mealWork[metric] = (worker.mealWork[metric] ?? 0) + amount;
+  }
   const history = worker.records ??= { lifetime:{}, recent:[] };
   history.lifetime[metric] = (history.lifetime[metric] ?? 0) + amount;
   const now = Math.floor(state.time / bucketTime) * bucketTime;
