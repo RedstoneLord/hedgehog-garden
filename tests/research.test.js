@@ -4,6 +4,7 @@ import { act, advance, importGame, newGame, rerollPrice, workerWorkplace } from 
 import { adjustStock, recipeUnlocked, stockCount } from '../src/industry.js';
 import { advanceScientist, depositScientist, researchUnlocked, SCIENTIST_GOODS, SCIENTIST_PRICE, SCIENTIST_TARGET, scientistDeliveryStatus, scientistReady, scientistStall } from '../src/commission.js';
 import { advanceResearch, powerNetworks, researchActions, researchBlocked, researchBuildSite, researchCooldown, researchProgress, researchQuote, researchRemaining } from '../src/research.js';
+import { CLAY_WORKPLACE } from '../src/trade.js';
 import { visibleResearchProjects } from '../src/discovery-copy.js';
 import { COAL_SITES, EXPEDITION_CROPS, GOODS, INDUSTRY_BALANCE, LANDMARKS, MINERAL_SUPPLY, POWER_BALANCE, PROJECTS, RECIPES, RESEARCH_REWARDS } from '../src/config.js';
 import { makeResearchChallenge } from '../src/research-challenges.js';
@@ -102,6 +103,45 @@ test('mines and river supply researched minerals after the expedition sample is 
   state = advance(state,MINERAL_SUPPLY.clay.cooldownMs);
   state = act(state,'digRiverClay');
   assert.equal(stockCount(state,'clay'),2 * MINERAL_SUPPLY.clay.amount);
+});
+
+test('a riverbank worker digs and delivers clay using the same cooldown as manual gathering', () => {
+  let state = withResearch();
+  const [worker] = state.workers;
+  const assignment = { id:worker.id, place:CLAY_WORKPLACE };
+  const { amount, cooldownMs, project } = MINERAL_SUPPLY.clay;
+  const reach = (garden, check) => {
+    for (let step = 0; step < 700 && !check(garden); step++) garden = advance(garden,100);
+    assert.ok(check(garden));
+    return garden;
+  };
+  const clayJob = garden => garden.jobs.find(job => job.kind === 'digClay');
+
+  assert.equal(act(state,'assignWorkplace',assignment),state);
+  state.research = { projects:[project], sites:[] };
+  state = act(state,'assignWorkplace',assignment);
+  assert.equal(workerWorkplace(state.workers[0]),CLAY_WORKPLACE);
+  state = advance(state,100);
+  assert.equal(clayJob(state)?.phase,'toBank');
+  state = act(state,'digRiverClay');
+  state = advance(state,100);
+  assert.equal(stockCount(state,'clay'),amount);
+  assert.equal(clayJob(state),undefined);
+
+  state.exploration ??= { active:[], reports:{}, discoveries:{}, seedStock:{}, orders:{}, sighting:null, nextSighting:null, seen:[] };
+  state.exploration.sighting = { id:'dryRiver', until:state.time + cooldownMs + 1000 };
+  state = advance(state,cooldownMs);
+  assert.equal(clayJob(state),undefined);
+  assert.equal(act(state,'digRiverClay'),state);
+  state = reach(state,garden => clayJob(garden)?.phase === 'return');
+  assert.equal(stockCount(state,'clay'),amount);
+  assert.equal(act(state,'digRiverClay'),state);
+  state = roundtrip(state);
+  assert.ok(state);
+  state = reach(state,garden => stockCount(garden,'clay') === amount * 2);
+  assert.ok(state.industry.producedGoods.includes('clay'));
+  state = reach(state,garden => stockCount(garden,'clay') === amount * 3);
+  assert.equal(workerWorkplace(state.workers[0]),CLAY_WORKPLACE);
 });
 
 test('scientist intake has a fixed deadline at a busy stall and reports actual delivery stages', () => {

@@ -23,7 +23,7 @@ import {
   stageFruit, START_ORCHARD, takeReady, VARIETIES, WORK_ROLES,
 } from './orchard.js';
 
-import { advanceCustomers, canServe, farmAvailable, frontCustomer, globalUpgradeBonus, landPrice, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
+import { advanceCustomers, canServe, clayReady, CLAY_WORKPLACE, farmAvailable, frontCustomer, globalUpgradeBonus, landPrice, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
 
 import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, homeStock, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, rememberProduction, returnPorterCargo, returnWorkerFreight, stockCount, validIndustry, validPorterCargo } from './industry.js';
 import { soilRate } from './siting.js';
@@ -112,6 +112,7 @@ export function workplaces(state) {
       roles: isBerryOrchard(id) ? [...orchardRoles, 'water'] : orchardRoles,
     })),
     { id: FOREST_WORKPLACE, label: 'Дикий лес', icon: 'flower', roles: state.trade.berryKnown ? ['scout', 'forage'] : ['scout'] },
+    ...(hasResearch(state,'riverClay') ? [{ id: CLAY_WORKPLACE, label: 'Берег реки', icon: 'clay', roles: ['digClay'] }] : []),
     ...state.trade.stalls.map(({ id }, index) => ({
       id: stallWorkplace(id), label: `Лавка ${index + 1}`, icon: 'market', stallId: id, roles: marketRoles,
     })),
@@ -124,6 +125,7 @@ export function workerWorkplace(worker) {
   if (INDUSTRY_ROLES.includes(worker.workRole)) return worker.siteId;
   if (marketRoles.includes(worker.workRole)) return stallWorkplace(worker.stallId);
   if (worker.workRole === 'scout' || worker.workRole === 'forage') return FOREST_WORKPLACE;
+  if (worker.workRole === 'digClay') return CLAY_WORKPLACE;
   return worker.orchardId;
 }
 
@@ -853,10 +855,12 @@ export function workerActivity(state, worker) {
   const job = state.jobs.find(item => item.workers.includes(worker.id));
   if (!job && INDUSTRY_ROLES.includes(worker.workRole)) return workRoleLabel(worker.siteId,worker.workRole,industrySite(state,worker.siteId));
   if (!job && worker.workRole === 'haul') return 'Ждёт полную корзину';
+  if (!job && worker.workRole === 'digClay') return riverDry(state) ? 'Ждёт, когда река наполнится' : clayReady(state) ? 'Ждёт, когда снова можно копать' : 'Готовится идти за глиной';
   if (!job) return worker.workRole === 'scout' ? 'Готовится к поиску' : 'Ждёт урожая';
   if (job.kind === 'pick') return worker.workRole === 'haul' && job.phase !== 'basket' ? 'Заканчивает сбор' : harvestActivity(state, job);
   if (job.kind === 'restock') return job.phase === 'house' ? 'Идёт за товаром' : 'Несёт товар в лавку';
   if (job.kind === 'forage' && job.phase === 'return') return 'Несёт ягоды к дому';
+  if (job.kind === 'digClay') return job.phase === 'return' ? 'Несёт глину на хранение' : 'Идёт к берегу за глиной';
   if (TRADE_ROLES.includes(job.kind)) return WORK_ROLES[job.kind];
   if (job.kind === 'rest') return 'Идёт к лежанке';
   if (job.kind === 'scout') return job.phase === 'approach' ? 'Заметил цветок' : 'Ищет цветы';
@@ -1623,6 +1627,7 @@ export function importGame(raw) {
     || !state.jobs.every(job => ['manual', 'pick', 'delivery', 'transfer', 'rest', 'scout', ...TRADE_ROLES].includes(job.kind)
       && orchardById(state, job.orchardId) && Array.isArray(job.workers)
       && job.workers.every(id => state.workers.some(worker => worker.id === id))
+      && (job.kind !== 'digClay' || job.phase === 'toBank' || job.phase === 'return' && Number.isSafeInteger(job.amount) && job.amount > 0)
       && (job.kind === 'manual' ? job.carrier && job.route && job.cargo : job.workers.length > 0))) return null;
   return state;
 }

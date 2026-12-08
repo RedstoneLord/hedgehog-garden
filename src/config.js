@@ -646,12 +646,15 @@ export const WAREHOUSE_UPGRADES = {
 
 export const CELLAR_GOODS = ['potatoes','beets','carrots'];
 
-const workshopPrices = { first:1500, target:20_000, targetPurchase:10 };
+const workshopPrices = { first:1500, tenth:20_000, fourteenth:38_000 };
 export const BUILDINGS = {
   truckStop:{label:'Грузовая станция',icon:'crate',price:4200,growth:1.55},
   riverPort:{label:'Речной причал',icon:'water',price:6700,growth:1.55},
-  workshop: { label: 'Мастерская', icon: 'table', price: workshopPrices.first,
-    growth: (workshopPrices.target / workshopPrices.first) ** (1 / (workshopPrices.targetPurchase - 1)) },
+  workshop: {
+    label: 'Мастерская', icon: 'table', price: workshopPrices.first,
+    growth: (workshopPrices.tenth / workshopPrices.first) ** (1 / 9),
+    taper: { startCount:9, steps:4, price:workshopPrices.tenth, target:workshopPrices.fourteenth },
+  },
   mine: { label: 'Угольная шахта', icon: 'coal', price: 2900, growth: 1.65 },
   tractor: { label: 'Красный трактор', icon: 'fastBasket', price: 3600, growth: 1.7 },
   house: { label: 'Дом для ёжиков', icon: 'bed', price: 1800, growth: 1.45 },
@@ -895,7 +898,7 @@ export const PROJECTS = {
   expandedBeds: ['Спальные ниши','workforce',3,['training'],18,1200,{potatoes:28,provisions:45},'В каждом доме появляются два дополнительных места.'],
   rowHousing: ['Крепкие антресоли','workforce',4,['expandedBeds'],24,2200,{potatoMash:30,flour:95,carrots:40},'В дополнительных домах появляется ещё по два места.'],
   copperSurvey: ['Медная жила','industry',2,['electricity'],10,800,{copper:2,coal:25},'Даёт редкий шанс найти медный лом при добыче угля. Сначала привези образец.'],
-  riverClay: ['Речная глина','agricultural',2,['irrigation'],10,750,{clay:2,flour:22},'Открывает постоянный сбор глины на берегу реки. Сначала привези образец.'],
+  riverClay: ['Речная глина','agricultural',2,['irrigation'],10,750,{clay:2,flour:22},'Открывает сбор глины вручную и работу ёжика на берегу реки. Сначала привези образец.'],
   quartzSurvey: ['Кварцевые пласты','industry',2,['electricity'],11,850,{quartz:2,coal:25},'После изучения образца шахты стабильно добывают кварц вместе с углём.'],
   routineTrips: ['Походное расписание','workforce',4,['training','fieldKitchen'],20,1350,{wheatRusks:12,potatoFlatbread:9},'Позволяет повторять обследованные экспедиции по расписанию.'],
   offlineShop: ['Запасная смена','industry',3,['factoryEfficiency'],22,1450,{bakedPotatoes:20,coal:90},'Мастерские могут завершать до четырёх партий за первые пять минут вне игры.'],

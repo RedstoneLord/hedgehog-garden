@@ -35,7 +35,13 @@ export const housingCapacity = state => rules.housing.first + extraHouseCapacity
   + (hasResearch(state,'expandedBeds') ? rules.housing.expandedBeds : 0);
 export const buildingPrice = (state, kind) => {
   const item = BUILDINGS[kind];
-  return Math.ceil(item.price * item.growth ** state.industry[buildingGroups[kind]].length);
+  const count = state.industry[buildingGroups[kind]].length;
+  const taper = item.taper;
+  if (taper && count > taper.startCount) {
+    const progress = (count - taper.startCount) / taper.steps;
+    return Math.ceil(taper.price * (taper.target / taper.price) ** progress);
+  }
+  return Math.ceil(item.price * item.growth ** count);
 };
 export const upgradeWorkshopPrice = shop => shop.level === 1 ? rules.station.tier2Price : rules.station.factoryPrice;
 export const stockCount = (state, key) => key === 'apples' ? state.apples

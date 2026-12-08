@@ -31,8 +31,8 @@ export const STAT_INFO = {
   handling: { label: 'Сноровка', icon: 'handling', desc: 'Скорость погрузки.' },
   foraging: { label: 'Поиск', icon: 'foraging', desc: 'Помогает находить цветы и редкие саженцы.' },
 };
-export const WORK_ROLES = { auto: 'Сбор и доставка', collect: 'Собирать яблоки', haul: 'Возить корзины', scout: 'Искать цветы', restock: 'Снабжать лавку', vendor: 'Продавать', forage: 'Искать дикие ягоды', water: 'Поливать посевы', maker: 'Готовить продукты', miner: 'Добывать уголь', porter: 'Возить грузы со станции', courier:'Доставлять по хозяйству', driver: 'Водить трактор', researcher:'Исследовать', operator:'Обслуживать генератор' };
-export const WORK_ROLE_ICONS = { auto: 'work', collect: 'apple', haul: 'basket', scout: 'flower', restock: 'fastBasket', vendor: 'coin', forage: 'berry', water: 'water', maker: 'table', miner: 'fuel', porter: 'crate', courier:'crate', driver: 'fastBasket', researcher:'table', operator:'fuel' };
+export const WORK_ROLES = { auto: 'Сбор и доставка', collect: 'Собирать яблоки', haul: 'Возить корзины', scout: 'Искать цветы', restock: 'Снабжать лавку', vendor: 'Продавать', forage: 'Искать дикие ягоды', water: 'Поливать посевы', digClay: 'Добывать глину', maker: 'Готовить продукты', miner: 'Добывать уголь', porter: 'Возить грузы со станции', courier:'Доставлять по хозяйству', driver: 'Водить трактор', researcher:'Исследовать', operator:'Обслуживать генератор' };
+export const WORK_ROLE_ICONS = { auto: 'work', collect: 'apple', haul: 'basket', scout: 'flower', restock: 'fastBasket', vendor: 'coin', forage: 'berry', water: 'water', digClay: 'clay', maker: 'table', miner: 'fuel', porter: 'crate', courier:'crate', driver: 'fastBasket', researcher:'table', operator:'fuel' };
 export const skilledWorkRate = (worker, stat, step) => 1 + Math.max(0, (worker?.stats?.[stat] ?? RECRUITMENT.defaultStat) - RECRUITMENT.defaultStat) * step;
 export const DEFAULT_STATS = Object.fromEntries(Object.keys(STAT_INFO).map(id => [id, RECRUITMENT.defaultStat]));
 

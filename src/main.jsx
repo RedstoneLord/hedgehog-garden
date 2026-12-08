@@ -344,6 +344,7 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     {item.industryCargo && <Glyph name={GOODS[item.industryCargo.item].icon} className="carrying"/>}
     {item.freight?.loaded && <Glyph name={GOODS[item.freight.item].icon} className="carrying"/>}
     {item.fuelCan > 0 && <Glyph name="fuel" className="carrying"/>}
+    {job?.kind === 'digClay' && job.phase === 'return' && <Glyph name="clay" className="carrying"/>}
     {job?.load > 0 && <Glyph name={EXPEDITION_CROPS[job.variety]?.icon ?? (['gold', 'berry', 'wheat'].includes(job.variety) ? job.variety : 'apple')} className="carrying"/>}
     {resting && <SleepLetters className="world-sleep"/>}
     {item.perkCueUntil > state.time && <span className="map-perk-cue"><PerkIcon perk={item.perkCue}/></span>}

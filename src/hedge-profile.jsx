@@ -20,7 +20,7 @@ import { ProfileGlyph } from './profile-art.jsx';
 import { PerkIcon } from './perk-art.jsx';
 import { Tooltip } from './tooltip.jsx';
 import { BerryBushArt, MarketStallArt } from './trade-art.jsx';
-import { stallById } from './trade.js';
+import { clayBank, stallById } from './trade.js';
 import { HedgehogSexIcon } from './hedgehog-sex-icon.jsx';
 import { hedgehogLookLabel } from './hedgehog-look.js';
 
@@ -87,6 +87,7 @@ function habitat(state, worker) {
   const station = industrySite(state, worker.siteId);
   if (station) return { point: station, label: workplaces(state).find(place => place.id === station.id)?.label,
     art: <IndustryArt site={station}/> };
+  if (worker.workRole === 'digClay') return { point:clayBank(), label:'Берег реки', art:<Glyph name="clay"/> };
   const job = state.jobs.find(item => item.workers.includes(worker.id));
   if (marketJob(worker.workRole) || job?.commissionId !== undefined) {
     const stall = stallById(state, job?.stallId ?? worker.stallId);

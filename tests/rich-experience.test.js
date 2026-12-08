@@ -189,6 +189,12 @@ test('hiring growth tapers after the twenty-fifth hedgehog and workshop prices m
   assert.equal(buildingPrice(state,'workshop'),1500);
   state.industry.workshops = Array(9).fill(null);
   assert.equal(buildingPrice(state,'workshop'),20_000);
+  state.industry.workshops = Array(10).fill(null);
+  assert.equal(buildingPrice(state,'workshop'),23_482);
+  state.industry.workshops = Array(13).fill(null);
+  assert.equal(buildingPrice(state,'workshop'),38_000);
+  state.industry.workshops = Array(14).fill(null);
+  assert.ok(buildingPrice(state,'workshop') < 45_000);
 });
 
 function withFinds(...sites) {

@@ -17,7 +17,7 @@ import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurch
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_ENTRANCES, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
-import { adjustStock, freightReserve, GOODS, homeId, homeStock, industryStations, loadingBayBonus, nearestHome,  rememberProduction, stockCount } from './industry.js';
+import { adjustStock, freightReserve, GOODS, homeId, homeStock, homesFor, industryStations, loadingBayBonus, nearestHome, rememberProduction, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
@@ -39,7 +39,8 @@ function visitorWait(state, stall) {
   return visitorIntervals[trafficLevel(base)] * (steadyService ? market.staffedTrafficFactor : 1) / (competition * (1 + stall.levels.sign * market.signTrafficBonus));
 }
 const ordinaryVisitors = Object.keys(CUSTOMERS).filter(id => !CUSTOMERS[id].unique && !CUSTOMERS[id].regular);
-export const TRADE_ROLES = ['restock', 'vendor', 'forage', 'water'];
+export const TRADE_ROLES = ['restock', 'vendor', 'forage', 'water', 'digClay'];
+export const CLAY_WORKPLACE = 'river-bank';
 const goods = ['apples', 'berries', ...PRODUCED_GOODS];
 export const orderLines = order => goods.filter(key => order?.[key] > 0).map(key => ({ key, label: GOODS[key].label, icon: GOODS[key].icon, quantity: order[key] }));
 export const stallDemand = (state, point, id) => {
@@ -557,6 +558,18 @@ function wildHarvest(state, patch, amount = patch?.fruit ?? 0) {
 let clayPoint;
 export const clayBank = () => clayPoint ??= waterSource(MINERAL_SUPPLY.clay.near);
 export const clayReady = state => Math.max(0, (state.trade.clayReadyAt ?? 0) - state.time);
+const canDigClay = state => hasResearch(state,MINERAL_SUPPLY.clay.project) && !clayReady(state) && !riverDry(state);
+
+function digClay(state) {
+  if (!canDigClay(state)) return 0;
+  state.trade.clayReadyAt = state.time + MINERAL_SUPPLY.clay.cooldownMs;
+  return MINERAL_SUPPLY.clay.amount;
+}
+
+function storeClay(state, amount, home) {
+  adjustStock(state,'clay',amount,home);
+  rememberProduction(state,'clay');
+}
 
 export const tradeActions = {
   enterExhibition(state,{stallId}) {
@@ -585,11 +598,9 @@ export const tradeActions = {
     return true;
   },
   digRiverClay(state) {
-    const { project, amount, cooldownMs } = MINERAL_SUPPLY.clay;
-    if (!hasResearch(state,project) || clayReady(state) || riverDry(state)) return false;
-    state.trade.clayReadyAt = state.time + cooldownMs;
-    adjustStock(state,'clay',amount,nearestHome(state,clayBank()));
-    rememberProduction(state,'clay');
+    const amount = digClay(state);
+    if (!amount) return false;
+    storeClay(state,amount,nearestHome(state,clayBank()));
     return true;
   },
   permit(state) {
@@ -843,6 +854,10 @@ export function scheduleCommission(state, worker) {
 
 export function scheduleTrade(state, worker) {
   const job = { kind: worker.workRole, orchardId: worker.orchardId, workers: [worker.id] };
+  if (worker.workRole === 'digClay') {
+    if (!canDigClay(state) || state.jobs.some(other => other.kind === 'digClay' && other.phase === 'toBank')) return null;
+    return { ...job, phase:'toBank' };
+  }
   if (worker.workRole === 'forage') {
     const patch = state.trade.wild.filter(p => p.fruit && !state.jobs.some(other => other.patchId === p.id))
       .sort((a,b) => distance(worker,a) - distance(worker,b))[0];
@@ -879,9 +894,27 @@ export function moveTradeJob(state, job, worker, stride, seconds, house, roads =
   const walk = target => {
     if (!job.route || job.route.x !== target.x || job.route.y !== target.y) job.route = plan(target);
     // A changed destination clears the job on a failed path so no worker stays pinned.
-    const loaded = job.cargo || job.kind === 'forage' && job.phase === 'return';
+    const loaded = job.cargo || job.phase === 'return' && (job.kind === 'forage' || job.kind === 'digClay');
     return !job.route ? null : followRoute(worker,job.route,stride * (loaded ? loadingBayBonus(state,worker) : 1),seconds,roads);
   };
+  if (job.kind === 'digClay') {
+    if (job.phase === 'toBank') {
+      if (worker.workRole !== 'digClay' || !canDigClay(state)) return true;
+      const bank = clayBank();
+      const arrived = walk(bank);
+      if (arrived !== true) return arrived === null;
+      job.amount = digClay(state);
+      job.homeId = homeId(nearestHome(state,bank));
+      job.phase = 'return';
+      return false;
+    }
+    const home = homesFor(state).find(site => homeId(site) === job.homeId) ?? nearestHome(state,worker);
+    const arrived = walk(home);
+    if (arrived === false) return false;
+    storeClay(state,job.amount,arrived ? home : nearestHome(state,worker));
+    recordWork(state,worker,'delivered',job.amount);
+    return true;
+  }
   if (job.kind === 'forage') {
     if (job.phase === 'toPatch') {
       const patch = state.trade.wild.find(item => item.id === job.patchId);

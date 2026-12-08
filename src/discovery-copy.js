@@ -56,7 +56,7 @@ export function ingredientSources(state, key) {
   if (crop) sources.push({ text:crop.research && !hasResearch(state,crop.research)
     ? `Выращивание открывает проект «${PROJECTS[crop.research][0]}».` : 'Выращивай из найденного посадочного материала.' });
   if (mineral && hasResearch(state,mineral.project)) {
-    if (key === 'clay') sources.unshift({ text:'Забирай глину на отмеченном берегу реки.', point:clayBank() });
+    if (key === 'clay') sources.unshift({ text:'Забирай глину на отмеченном берегу или назначь ёжика на «Берег реки».', point:clayBank() });
     else sources.unshift({ text:key === 'copper' ? 'Иногда попадается при добыче угля.' : 'Добывается с каждой партией угля.',
       point:state.industry.mines[0] ?? COAL_SITES[0] });
   }
