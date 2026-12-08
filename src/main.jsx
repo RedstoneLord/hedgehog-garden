@@ -24,7 +24,7 @@ import { CUSTOMERS } from './customers.js';
 import { distance, renderPath } from './routes.js';
 import { useMapMotion } from './map-motion.jsx';
 import { effectAreas, MapEffectRing } from './map-effects.jsx';
-import { clayBank, clayReady, farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice } from './trade.js';
+import { clayBank, clayReady, farmAvailable, farmSite, GLOBAL_UPGRADES, globalUpgradeLevel, globalUpgradePrice, landFootprint, landPrice, landSite, marketSite, MOVE_FARM_PRICE, PERMIT_PRICE, stallById, stallPrice, wildBerryPatch } from './trade.js';
 import { BerryBushArt, CustomerSprite, MarketStallArt } from './trade-art.jsx';
 import { MarketScreen } from './market-screen.jsx';
 import { BUILDINGS, buildingSite, COAL_SITES, GOODS, housingCapacity, industryStationName, industryStations, resumeOfflineIndustry, roadPlan } from './industry.js';
@@ -973,7 +973,7 @@ function WorkerList({ state, dispatch, onInspect, onAssign, assigningId, orchard
   </>;
 }
 
-function Guide({ message, onClose, onLocate }) {
+function Guide({ message, onClose, onLocate, onChooseFarm }) {
   const dialog = useRef(null);
   const id = useId();
 
@@ -992,6 +992,7 @@ function Guide({ message, onClose, onLocate }) {
       {message.title && <h2>{message.title}</h2>}
       <p id={`${id}-message`}>{message.text}</p>
       {message.point && <button type="button" className="pixel-button mini" onClick={() => onLocate(message.point)}>Показать на карте</button>}
+      {onChooseFarm && <button type="button" className="pixel-button mini" onClick={onChooseFarm}>Выбрать место для фермы</button>}
     </div>
     <button type="button" className="pixel-button guide-continue" autoFocus onClick={onClose}>Понятно</button>
   </dialog>;
@@ -1123,6 +1124,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
   const placingSprinkler = mode === 'sprinkler';
   const beginner = beginnerTask(state);
   const goals = gardenGoals(state);
+  const farmGuideAction = reading?.key === 'firstFarmReady' && goals.find(goal => goal.id === 'farm')?.action;
   const showGoal = !beginner && !mode && pinGoal && goals.length > 0;
   const otherDialog = Boolean(market || industry || research || robots || treeOpen || saveOpen || team || goalsOpen || expeditionId || sightingOpen);
   const reveal = !otherDialog && state.perkReveals?.[0];
@@ -1383,6 +1385,7 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         if (!wide) setPartyOpen(false);
         break;
       case 'market': setMarketId(action.id); break;
+      case 'wild-berries': locateWildBerries(); break;
       case 'build': setIndustry('build'); break;
       case 'station': setIndustry(action.id); break;
       case 'robot': openRobots(action.id); break;
@@ -1405,6 +1408,13 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
         }
         break;
     }
+  }
+
+  function locateWildBerries() {
+    const patch = wildBerryPatch(state);
+    if (!patch) return;
+    setMarketId(null);
+    setFocusPoint({ x:patch.x, y:patch.y });
   }
 
   function closeTree() {
@@ -1574,12 +1584,13 @@ export function GameView({ state, dispatch, onImport, onMenu, active = true }) {
     {treeOpen && <UpgradeTree state={state} dispatch={dispatch} onClose={closeTree}/>}
     {saveOpen && <SaveTransfer state={state} onClose={() => setSaveOpen(false)} onImport={onImport}/>}
     {market && <MarketScreen key={market.id} state={state} stall={market} dispatch={dispatch} onClose={() => setMarketId(null)}
-      onFindBerries={() => {
-        const patch = state.trade.wild.find(item => item.fruit) ?? state.trade.wild[0];
-        if (patch) { setMarketId(null); setFocusPoint({ x: patch.x, y: patch.y }); }
-      }}
+      onFindBerries={locateWildBerries}
       onMove={() => { setMovingStall(market.id); setMarketId(null); changeMode('market'); }}/>}
     {active && reading && !otherDialog && <Guide key={reading.id ?? reading.serial} message={reading} onClose={dismissReading}
+      onChooseFarm={farmGuideAction ? () => {
+        dismissReading();
+        navigateGoal(farmGuideAction);
+      } : undefined}
       onLocate={point => { dismissReading(); setFocusPoint({...point}); }}/>}
   </main></TooltipProvider>;
 }

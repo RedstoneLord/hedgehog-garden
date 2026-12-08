@@ -13,7 +13,7 @@ import { freightPerkBonus, perkEffect, uniqueWork, workerPerks } from './perks.j
 import { advanceScientist, depositScientist, SCIENTIST_GOODS, scientistDemand, scientistStall, waitForScientistIntake } from './commission.js';
 import { decorationBonus, hasResearch } from './research.js';
 import { CUSTOMERS } from './customers.js';
-import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, makeOrchard, orchardById, orchardName, VARIETIES } from './orchard.js';
+import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurchasedGarden, makeOrchard, orchardById, orchardName, VARIETIES, WORK_ROLES } from './orchard.js';
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_ENTRANCES, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
@@ -73,6 +73,7 @@ function vendorQuote(worker, order) {
   return quote;
 }
 export const farmAvailable = state => (state.trade.berryKnown && state.trade.marketUpgrades >= farmRules.upgradesToBuy) || Boolean(state.industry?.unlocked);
+export const wildBerryPatch = state => state.trade.wild.find(patch => patch.fruit > 0) ?? state.trade.wild[0];
 const landCount = (state, berry) => state.orchards.filter(({ id }) => berry ? isBerryOrchard(id) : isPurchasedGarden(id)).length;
 export const landPrice = (state, berry) => Math.ceil((berry ? FARM_PRICE : orchardBasePrice) * (berry ? farmPriceGrowth : landPriceGrowth) ** landCount(state, berry));
 const onWorld = (p, margin = 0) => Number.isFinite(p?.x) && Number.isFinite(p?.y) && p.x >= WORLD.x + margin && p.y >= WORLD.y + margin
@@ -155,8 +156,8 @@ function customerRoute(stall, gateIndex) {
 function note(state, text, symbol = 'coin') {
   state.notice = { text, symbol, at: state.time, serial: state.nextId++ };
 }
-function explain(state, key, text) {
-  state.guide = { text, key, serial: state.nextId++ };
+function explain(state, key, text, point) {
+  state.guide = { text, key, serial: state.nextId++, ...(point && { point:{ x:point.x, y:point.y } }) };
 }
 const mayOfferBerries = state => state.trade.berryKnown || (Number.isFinite(state.trade.firstStallAt)
   && state.time - state.trade.firstStallAt >= BERRY_OFFER_DELAY);
@@ -189,7 +190,9 @@ function revealBerries(state) {
   if (state.trade.berryKnown) return;
   state.trade.berryKnown = true;
   seedWildSites(state,[...wildSites,...additionalWildSites]);
-  explain(state, 'wildBerries', 'В дальнем лесу поспели дикие ягоды. Собери их сам или назначь ёжика на лесной сбор. Покупатели попросят ягоды, когда они появятся в запасах. После двух улучшений лавки можно купить ферму.');
+  const upgrades = farmAvailable(state) ? '' : ` Купи два улучшения лавки, чтобы открыть ферму.`;
+  const farmHint = state.trade.berryFarm ? '' : `${upgrades} Копи ${landPrice(state,true)} монет на ферму и проверяй прогресс в «Целях сада».`;
+  explain(state, 'wildBerries', `В Диком лесу поспели ягоды. Нажми на спелый куст или назначь ёжика в Дикий лес на работу «${WORK_ROLES.forage}». Гости попросят ягоды, когда они появятся в запасах.${farmHint}`,wildBerryPatch(state));
 }
 
 function acceptCustomerOrder(state, stall, customer) {

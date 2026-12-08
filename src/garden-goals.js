@@ -5,12 +5,38 @@ import { SCIENTIST_GOODS, SCIENTIST_PRICE, scientistStall } from './commission.j
 import { PRODUCTION_PRICE, stockCount } from './industry.js';
 import { FOREST_ORCHARD, SHOP } from './orchard.js';
 import { hasResearch, researchSites } from './research.js';
-import { farmAvailable, landPrice, PERMIT_PRICE } from './trade.js';
+import { farmAvailable, landPrice, PERMIT_PRICE, wildBerryPatch } from './trade.js';
 
 const format = new Intl.NumberFormat('ru-RU');
 const counter = (amount, target, unit) => `${format.format(Math.min(amount, target))} / ${format.format(target)} ${unit}`;
 const goal = (id, title, text, action, progress) => ({ id, title, text, action, progress });
 const firstStall = state => state.trade.stalls[0];
+
+function firstFarmGoals(state, market) {
+  const { trade } = state;
+  if (trade.berryFarm) return [];
+  const price = landPrice(state,true);
+  const progress = counter(trade.coins,price,'монет');
+  if (farmAvailable(state) && trade.coins >= price) {
+    return [goal('farm', 'Купи первую ягодную ферму',
+      `Выбери свободную поляну, желательно недалеко от воды. При размещении спишется ${format.format(price)} монет, а в сумке появятся первые черенки.`,
+      { kind:'placement', mode:'farm', label:'Выбрать место для фермы' },progress)];
+  }
+
+  const goals = [];
+  const patch = trade.berryKnown && !trade.bonusSeed && !trade.berries && wildBerryPatch(state);
+  if (patch) {
+    goals.push(goal('gather-berries', 'Собери первые дикие ягоды',
+      'Нажми на спелый куст в Диком лесу или назначь туда ёжика на сбор ягод. Когда ягоды появятся в запасах, гости смогут заказать их в лавке.',
+      { kind:'wild-berries', label:'Показать дикие кусты' }));
+  }
+  if (farmAvailable(state)) {
+    goals.push(goal('farm-coins', 'Накопи монеты на ягодную ферму',
+      `Продавай яблоки и ягоды в лавке. Когда наберётся ${format.format(price)} монет, здесь появится кнопка выбора места для фермы.`,
+      market && { kind:'market', id:market.id, label:'Торговая лавка' },progress));
+  }
+  return goals;
+}
 
 export function gardenGoals(state) {
   if (!state.workers.length) return [];
@@ -25,27 +51,25 @@ export function gardenGoals(state) {
       { kind:'shop', label:'Магазин' }, counter(state.apples, PERMIT_PRICE, 'яблок'))];
   }
 
-  if (!market) return [goal('stall', 'Поставь торговую лавку', 'В «Магазине» выбери место для торговой лавки. Зелёная обочина означает больший поток, а рядом с домами и другими лавками спрос ниже.',
+  const goals = firstFarmGoals(state,market);
+  if (!market) return [...goals, goal('stall', 'Поставь торговую лавку', 'В «Магазине» выбери место для торговой лавки. Зелёная обочина означает больший поток, а рядом с домами и другими лавками спрос ниже.',
     { kind:'placement', mode:'market', label:'Выбрать место' })];
-
-  const goals = [];
   if (!industry.unlocked) {
     const berryRequest = !trade.berryKnown && trade.stalls.find(stall => stall.customers.some(customer => customer.phase === 'queue' && customer.order.berries > 0));
     if (trade.marketUpgrades < FARM_BALANCE.upgradesToBuy) goals.push(goal('market-upgrades', 'Купи улучшения лавки',
       'Открой торговую лавку и выбери нужные улучшения. Чтобы держать фрукты на прилавке даже между заказами, назначь ёжика снабженцем.',
       { kind:'market', id:market.id, label:'Торговая лавка' }, counter(trade.marketUpgrades, FARM_BALANCE.upgradesToBuy, 'улучшения')));
-    else if (!trade.berryFarm) {
-      goals.push(farmAvailable(state)
-        ? goal('farm', 'Поставь первую ферму', 'Купи ферму и поставь её на свободной поляне. Посади кусты, набери воду у реки и полей посадки. Полив можно поручить ёжику.',
-          { kind:'placement', mode:'farm', label:'Выбрать место' }, counter(trade.coins, landPrice(state,true), 'монет'))
-        : goal('berry-order', berryRequest ? 'Прими заказ на ягоды' : 'Продолжай торговлю',
+    else if (!trade.berryFarm && !farmAvailable(state)) {
+      goals.push(goal('berry-order', berryRequest ? 'Прими заказ на ягоды' : 'Продолжай торговлю',
           berryRequest ? 'В лавке ждёт гость, который ищет ягоды. Прими его заказ, чтобы найти дикие кусты.'
             : 'Продавай яблоки. Вскоре Картошка расскажет о новой находке.',
           { kind:'market', id:(berryRequest ?? market).id, label:'Торговая лавка' }));
     }
     if (trade.coins >= PRODUCTION_PRICE) {
-      goals.unshift(goal('production', 'Расширь хозяйство', `Открой «Хозяйство» → «Строительство» и используй накопленные ${format.format(PRODUCTION_PRICE)} монет.`,
-        { kind:'build', label:'Строительство' }, counter(trade.coins, PRODUCTION_PRICE, 'монет')));
+      const production = goal('production', 'Расширь хозяйство', `Открой «Хозяйство» → «Строительство» и используй накопленные ${format.format(PRODUCTION_PRICE)} монет.`,
+        { kind:'build', label:'Строительство' }, counter(trade.coins, PRODUCTION_PRICE, 'монет'));
+      if (goals[0]?.id === 'farm') goals.push(production);
+      else goals.unshift(production);
     } else if (trade.marketUpgrades >= FARM_BALANCE.upgradesToBuy) {
       goals.push(goal('production-coins', `Накопи ${format.format(PRODUCTION_PRICE)} монет`, 'Продажи приносят монеты. Вывески привлекают гостей, репутация повышает оплату, а снабженцы и продавцы могут работать без тебя.',
         { kind:'market', id:market.id, label:'Торговая лавка' }, counter(trade.coins, PRODUCTION_PRICE, 'монет')));
@@ -74,9 +98,6 @@ export function gardenGoals(state) {
     goals.push(goal('tractor', 'Подготовь первый трактор', 'Поставь трактор рядом с дорогой, назначь водителя и приготовь запас топлива. Водитель сам заберёт груз для доступного рейса.',
       { kind:'build', label:'Строительство' }));
   }
-  if (!trade.berryFarm) goals.push(goal('farm', 'Поставь первую ферму', 'На ферме можно выращивать ягоды и пшеницу. Набери воду у реки, чтобы полить посадки.',
-    { kind:'placement', mode:'farm', label:'Выбрать место' }, counter(trade.coins, landPrice(state,true), 'монет')));
-
   const science = state.scientist;
   const scientistMarket = scientistStall(state);
   if (science?.stage === 'offered' && scientistMarket) {

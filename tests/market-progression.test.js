@@ -7,6 +7,7 @@ import { shelfRoom, stallCapacity } from '../src/market-storage.js';
 import { HOUSE } from '../src/orchard.js';
 import { uniqueWork } from '../src/perks.js';
 import { marketDemand } from '../src/siting.js';
+import { BERRY_OFFER_DELAY, landPrice } from '../src/trade.js';
 
 function tradingGarden() {
   let state = act({ ...newGame(23), apples:15000 }, 'unlock');
@@ -99,7 +100,7 @@ test('a stocked stall attracts traffic faster only while an available vendor is 
   assert.equal(wait(distant),wait(baseline));
 });
 
-test('the quest checklist follows market milestones and opens production without requiring a farm', () => {
+test('the quest checklist guides the first berry harvest and opens farm placement once affordable', () => {
   let state = tradingGarden();
   assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['market-upgrades']);
   state.trade.marketUpgrades = 2;
@@ -110,10 +111,36 @@ test('the quest checklist follows market milestones and opens production without
   stall.customers.push({ phase:'queue', order:{ berries:3 } });
   assert.match(gardenGoals(state)[0].title, /ягод/i);
   stall.customers.pop();
-  state.trade.berryKnown = true;
-  assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['farm','production-coins']);
+  state = advance(state,BERRY_OFFER_DELAY);
+  const [patch] = state.trade.wild;
+  assert.equal(state.guide.key,'wildBerries');
+  assert.deepEqual(state.guide.point,{x:patch.x,y:patch.y});
+  assert.equal(gardenGoals(state)[0].action.kind,'wild-berries');
+  state = act(state,'pickWild',{id:patch.id});
+  const price = landPrice(state,true);
+  state.trade.coins = price - 1;
+  state = act(state,'dismissGuide',{serial:state.guide.serial});
+  state = advance(state,100);
+  assert.equal(state.guide,null);
+  assert.deepEqual(gardenGoals(state).map(goal => goal.id), ['farm-coins','production-coins']);
+  state.trade.coins = price;
+  state = advance(state,100);
+  assert.equal(state.guide.key,'firstFarmReady');
+  assert.deepEqual(gardenGoals(state)[0].action,{kind:'placement',mode:'farm',label:'Выбрать место для фермы'});
+
+  const ready = state;
+  state = act(ready,'dismissGuide',{serial:ready.guide.serial});
+  state = advance(importGame(JSON.stringify(state)),100);
+  assert.equal(state.guide,null);
+  state = act(state,'placeFarm',{point:{x:4500,y:800}});
+  assert.ok(state.trade.berryFarm);
+  assert.equal(state.trade.coins,0);
+  assert.equal(state.guide.key,'berryFarm');
+  assert.ok(!gardenGoals(state).some(goal => ['farm','farm-coins','gather-berries'].includes(goal.id)));
+
+  state = ready;
   state.trade.coins = 11000;
-  assert.equal(gardenGoals(state)[0].id,'production');
+  assert.deepEqual(gardenGoals(state).map(goal => goal.id),['farm','production']);
   state = act(state,'unlockProduction');
   assert.ok(gardenGoals(state).some(goal => goal.id === 'warehouse'));
   assert.ok(!gardenGoals(state).some(goal => goal.id === 'production'));

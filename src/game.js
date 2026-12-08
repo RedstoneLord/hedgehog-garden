@@ -23,7 +23,7 @@ import {
   stageFruit, START_ORCHARD, takeReady, VARIETIES, WORK_ROLES,
 } from './orchard.js';
 
-import { advanceCustomers, canServe, frontCustomer, globalUpgradeBonus, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
+import { advanceCustomers, canServe, farmAvailable, frontCustomer, globalUpgradeBonus, landPrice, migrateMarketProgress, migrateTradeSites, moveTradeJob, newTrade, PERMIT_PRICE, scheduleCommission, scheduleTrade, startCropGrowth, TRADE_ROLES, tradeActions, waterByPerk } from './trade.js';
 
 import { adjustStock, advanceIndustry, extraHouseCapacity, GOODS, housingCapacity, homeStock, INDUSTRY_ROLES, industryActions, industrySite, industryWorkplaces, loadingBayBonus, migrateLogistics, nearestHome, newIndustry, rememberProduction, returnPorterCargo, returnWorkerFreight, stockCount, validIndustry, validPorterCargo } from './industry.js';
 import { soilRate } from './siting.js';
@@ -439,6 +439,7 @@ const actions = {
   dismissGuide(state, { serial }) {
     if (state.guide?.serial !== serial || !state.guide) return false;
     if (state.guide.key === 'expeditions') state.expeditionTutorialSeen = true;
+    if (state.guide.key === 'firstFarmReady') state.trade.firstFarmGuideSeen = true;
     state.guide = null;
     return true;
   },
@@ -1355,6 +1356,10 @@ export function advance(state, elapsed) {
     next.flowerAt = next.flowers.length ? 0 : next.time + BALANCE.flowerCooldown;
   }
   if (next.boostUntil <= next.time) next.boostUntil = 0;
+  if (!next.guide && next.workers.length && !next.trade.berryFarm && !next.trade.firstFarmGuideSeen
+    && farmAvailable(next) && next.trade.coins >= landPrice(next,true)) {
+    guide(next,'Пора купить первую ягодную ферму! Выбери свободную поляну недалеко от воды. Я дам тебе черенки, чтобы сразу посадить первые кусты.','firstFarmReady');
+  }
   return next;
 }
 
