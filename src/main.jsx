@@ -1,3 +1,5 @@
+import SimulationWorker from './simulation-worker.js?worker&inline';
+import {createSimulationRunner} from './simulation-runner.js';
 import { roadUnderPointer, roadUpgradePrice, snapRoadPoint } from './industry.js';
 import { PlotRetrofits } from './plot-retrofit-panel.jsx';
 import { previewRows, resolvedPlantPoint, rowSlots } from './plot-retrofits.js';
@@ -9,7 +11,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { createRoot } from 'react-dom/client';
 import { AppleTree, BasketArt, BedArt, CompostArt, CrateRackArt, FlowerArt, Glyph, HedgeSprite, HouseArt, LoadingTableArt, OrchardFence, OrchardPavers, SleepLetters, SoilArt, SprinklerArt, StorageArt, WorkerMarker, WorldBackdrop } from './art.jsx';
 import {
-  act, advance, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, constructionPlots, flowerActive, groupCapacity, GUIDE, hirePrice,
+  act, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, constructionPlots, flowerActive, groupCapacity, GUIDE, hirePrice,
   importGame, newGame, nextLevelXp, orchardAt, orchardBeds, PERKS, plotBounds, potatoAvailable, productionRate, rerollPrice, seedPrice,
   workerWorkplace, workplaces, workRoleLabel, WORLD,
 } from './game.js';
@@ -92,6 +94,16 @@ const BuiltRoads = memo(function BuiltRoads({ roads }) {
   return road.id === next.id && road.level === next.level && road.from.x === next.from.x && road.from.y === next.from.y
     && road.to.x === next.to.x && road.to.y === next.to.y;
 }));
+const GridWires = memo(function GridWires({state}) {
+  return powerNetworks(state).flatMap(net => net.links.map(([from,to]) =>
+    <line key={from.id + to.id} className="research-wire" x1={from.x} y1={from.y - 25} x2={to.x} y2={to.y - 25}/>));
+},(before,after) => {
+  const a = researchSites(before.state), b = researchSites(after.state);
+  return a.length === b.length
+    && before.state.upgrades.includes('insulatedPoles') === after.state.upgrades.includes('insulatedPoles')
+    && a.every((site,index) => site.id === b[index].id && site.kind === b[index].kind
+      && site.x === b[index].x && site.y === b[index].y);
+});
 const rect = ({ x, y, width, height }) => ({ left: x, top: y, width, height });
 const icon = (type, text) => <><Glyph name={type}/>{text && <span>{text}</span>}</>;
 const DEBUG_FAST_FORWARD = false; // Enable for local testing at 6× simulation speed.
@@ -129,25 +141,39 @@ function useGame(screen) {
   const latest = useRef(session);
   const nativeForeground = useRef(true);
   const [playtime] = useState(() => createPlaytimeClock(gardenPlaytime(session.game)));
-  useLayoutEffect(() => { latest.current = session; }, [session]);
   useEffect(() => {
     if (screen === 'launch') return;
     const playing = screen === 'game';
+    let previous = performance.now();
+    let clockVersion = 0;
+    const runner = playing ? createSimulationRunner(() => new SimulationWorker()) : null;
     function syncPlaytime() {
+      clockVersion++;
+      previous = performance.now();
       if (playing && !document.hidden && nativeForeground.current) playtime.resume();
       else playtime.pause();
     }
     syncPlaytime();
     const stepsPerTick = import.meta.env.DEV && DEBUG_FAST_FORWARD ? 6 : 1;
-    let previous = performance.now();
     const tick = playing ? setInterval(() => {
       const now = performance.now();
+      if (document.hidden || !nativeForeground.current) {
+        previous = now;
+        return;
+      }
+      if (runner.busy) return;
+      // Allow catch-up after short stalls without queuing overlapping ticks.
+      previous = Math.max(previous,now - 1000);
       const elapsed = Math.min(now - previous, 200);
-      previous = now;
-      if (!document.hidden) setSession(current => {
-        let {game} = current;
-        for (let step = 0; step < stepsPerTick; step++) game = advance(game, elapsed);
-        return {...current,game};
+      if (elapsed <= 0) return;
+      const start = latest.current;
+      const clock = clockVersion;
+      runner.step(start.game,elapsed,stepsPerTick,game => {
+        if (clock !== clockVersion || document.hidden || !nativeForeground.current || latest.current !== start) return;
+        previous += elapsed;
+        const next = {...start,game};
+        latest.current = next;
+        setSession(next);
       });
     }, 85) : undefined;
     const save = () => {
@@ -155,6 +181,8 @@ function useGame(screen) {
       if (!damaged) slots.write(slot,{ ...game, playtimeMs:playtime.read() });
     };
     const pauseAndSave = () => {
+      clockVersion++;
+      previous = performance.now();
       playtime.pause();
       save();
     };
@@ -169,7 +197,7 @@ function useGame(screen) {
         syncPlaytime();
       };
     }
-    const autosave = playing ? setInterval(save, globalThis.OrchardAndroid ? 2500 : 600) : undefined;
+    const autosave = playing ? setInterval(save, 2500) : undefined;
     if (!playing) save();
     document.addEventListener('visibilitychange', saveWhenHidden);
     window.addEventListener('pagehide', pauseAndSave);
@@ -177,6 +205,7 @@ function useGame(screen) {
     return () => {
       playtime.pause();
       clearInterval(tick);
+      runner?.dispose();
       clearInterval(autosave);
       document.removeEventListener('visibilitychange', saveWhenHidden);
       if (globalThis.orchardFlushSave === save) delete globalThis.orchardFlushSave;
@@ -211,10 +240,12 @@ function useGame(screen) {
   }
 
   function dispatch(action, data) {
-    setSession(current => {
-      const game = act(current.game,action,data);
-      return game === current.game ? current : {...current,game};
-    });
+    const current = latest.current;
+    const game = act(current.game,action,data);
+    if (game === current.game) return;
+    const next = {...current,game};
+    latest.current = next;
+    setSession(next);
   }
 
   return {state:{ ...session.game, playtimeMs:playtime.read() }, slot:session.slot, damaged:session.damaged, slots, dispatch, replace, openSlot, pausePlaytime:playtime.pause};
@@ -227,6 +258,19 @@ function WorkerSpeech({ quote, workerId }) {
   return <span className={`world-speech ${placement}`} role="status">{quote.lines[index]}</span>;
 }
 
+const stationaryDecorations = new Set(['mountain','soil','compost','loading-table','crate-rack','bed','storage']);
+const StaticMapSprite = memo(function StaticMapSprite({kind,x,y,level}) {
+  const base = {...xy({x,y}),zIndex:Math.round(y-WORLD.y)};
+  if (kind === 'mountain') return <div className="map-item mountain-item" style={base}><MountainArt/></div>;
+  if (kind === 'soil') return <div className="map-item soil-item" style={{ ...base, zIndex: base.zIndex - 1 }} aria-hidden="true"><SoilArt/></div>;
+  if (kind === 'compost') return <div className="map-item compost-item" style={{ ...base, zIndex: base.zIndex - 1 }} aria-hidden="true"><CompostArt level={level}/></div>;
+  if (kind === 'loading-table') return <div className="map-item loading-table-item" style={base} role="img" aria-label="Стол для погрузки корзин"><LoadingTableArt level={level}/></div>;
+  if (kind === 'crate-rack') return <div className="map-item crate-rack-item" style={base} role="img" aria-label="Полки с ящиками у дома"><CrateRackArt level={level}/></div>;
+  if (kind === 'bed') return <div className="map-item bed-item" style={{ ...base, zIndex: base.zIndex - 1 }} role="img" aria-label="Лежанка для ёжика"><BedArt/></div>;
+  if (kind === 'storage') return <div className="map-item storage-item" style={base} role="img" aria-label="Склад у дома"><StorageArt/></div>;
+  return null;
+});
+
 function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) {
   const { kind } = item;
   const base = { ...xy(item), zIndex: Math.round(item.y - WORLD.y) };
@@ -238,7 +282,6 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     {item.task?.loaded && <Glyph className="robot-cargo" name={item.task.item === 'basket' ? 'basket' : GOODS[item.task.item]?.icon ?? VARIETIES[item.task.item]?.icon ?? 'apple'}/>}
     {item.status === 'charging' && <i className="robot-charge-pip" aria-hidden="true"/>}
   </button>;
-  if (kind === 'mountain') return <div className="map-item mountain-item" style={base}><MountainArt/></div>;
   if (kind === 'industry') {
     const site = item.site;
     const robotDriver = state.robotics?.units.find(robot => robot.id === site.trip?.robotId);
@@ -309,12 +352,6 @@ function MapSprite({ item, state, handlers, mode, selected, guided, receipts }) 
     aria-label={`Переместить разбрызгиватель ${item.order}. ${orchardName(item.orchard.id)}`} onClick={event => handlers.sprinkler(event, item)}>
     <SprinklerArt level={item.orchard.irrigationLevel}/>
   </button>;
-  if (kind === 'soil') return <div className="map-item soil-item" style={{ ...base, zIndex: base.zIndex - 1 }} aria-hidden="true"><SoilArt/></div>;
-  if (kind === 'compost') return <div className="map-item compost-item" style={{ ...base, zIndex: base.zIndex - 1 }} aria-hidden="true"><CompostArt level={item.level}/></div>;
-  if (kind === 'loading-table') return <div className="map-item loading-table-item" style={base} role="img" aria-label="Стол для погрузки корзин"><LoadingTableArt level={item.level}/></div>;
-  if (kind === 'crate-rack') return <div className="map-item crate-rack-item" style={base} role="img" aria-label="Полки с ящиками у дома"><CrateRackArt level={item.level}/></div>;
-  if (kind === 'bed') return <div className="map-item bed-item" style={{ ...base, zIndex: base.zIndex - 1 }} role="img" aria-label="Лежанка для ёжика"><BedArt/></div>;
-  if (kind === 'storage') return <div className="map-item storage-item" style={base} role="img" aria-label="Склад у дома"><StorageArt/></div>;
   if (kind === 'house') {
     const receipt = state.basketReceipt?.home === item.id ? state.basketReceipt : null;
     const canOpen = state.trade.permit && !mode;
@@ -579,8 +616,7 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
             </pattern>
           </defs>
           <BuiltRoads roads={state.industry.roads}/>
-          {researchSites(state).length > 0 && powerNetworks(state).flatMap(net => net.links.map(([from,to]) =>
-            <line key={from.id + to.id} className="research-wire" x1={from.x} y1={from.y - 25} x2={to.x} y2={to.y - 25}/>))}
+          {researchSites(state).length > 0 && <GridWires state={state}/>}
           {gridPlan?.links.map(site => <line key={site.id} className="research-preview-wire" x1={site.x} y1={site.y - 25} x2={hover.x} y2={hover.y - 25}/>)}
           {ranges.map(area => <MapEffectRing key={area.label} area={area} invalid={invalidRange}/>)}
           {paveTarget && <line className="road-preview" x1={paveTarget.from.x} y1={paveTarget.from.y} x2={paveTarget.to.x} y2={paveTarget.to.y}/>}
@@ -652,7 +688,9 @@ function OrchardMap({ state, mode, orchardId, sprinklerId, movingStall, selected
           const position = terminalTraffic(state,site);
           return position && <div key={site.id} className="map-item terminal-traffic" style={xy(position)}><TerminalVehicle ferry={site.kind === 'riverPort'}/></div>;
         })}
-        {things.filter(onScreen).map(item => <MapSprite key={item.id} item={item} state={state} handlers={handlers} mode={mode}
+        {things.filter(onScreen).map(item => stationaryDecorations.has(item.kind)
+          ? <StaticMapSprite key={item.id} kind={item.kind} x={item.x} y={item.y} level={item.level}/>
+          : <MapSprite key={item.id} item={item} state={state} handlers={handlers} mode={mode}
           selected={item.id === selectedWorkerId} guided={tutorialTarget === item.id}
           receipts={receiptsBySite.get(item.kind === 'stall' ? `stall:${item.stallId}` : item.id)}/>)}
         {ghost && mode === 'market' && <div className={`market-placement stall-placement plant-preview${site ? ' allowed' : ''}`} style={xy(hover)}><MarketStallArt/></div>}

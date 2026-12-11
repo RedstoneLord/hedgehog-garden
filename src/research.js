@@ -1,6 +1,7 @@
+import { nativePowerNetworks, nativePowerDispatch } from './native-engine.js';
 import { POWER_BALANCE as power, RESEARCH_REWARDS as rewards, RESEARCH_PROGRESS as pacing, RECRUITMENT, PROJECTS, RESEARCH_BUILDINGS, LEGACY_RECIPE_RESEARCH,
   FUELS, WIRE_RANGE, GRID_COVERAGE, POWER_OUTPUT as output, POWER_CONSUMPTION as consumerTypes,
-  BATTERY_CAPACITIES as capacities, ROBOTICS, ESTATE_MODERN, PLOT_RETROFITS } from './config.js';
+  BATTERY_CAPACITIES as capacities, ROBOTICS, ESTATE_MODERN, PLOT_RETROFITS, LATE_UPGRADE_BALANCE } from './config.js';
 import { movementPerks, perkEffect, workerPerks } from './perks.js';
 import { researchUnlocked } from './commission.js';
 import { HOUSE, isFieldCrop, skilledWorkRate } from './orchard.js';
@@ -255,6 +256,11 @@ export function powerNetworks(state) {
   const networks = [];
   const seen = new Set();
   const range = wireRange(state);
+  const consumers = sites.filter(site => Object.hasOwn(consumerTypes,site.kind))
+    .concat(state.industry.workshops.filter(site => site.electric),state.orchards.filter(orchard => orchard.yard)
+      .map(orchard => ({...orchard.basket,id:`yard:${orchard.id}`,kind:'loadingYard',orchard})));
+  const native = nativePowerNetworks(anchors,consumers,range,GRID_COVERAGE);
+  if (native !== undefined) return native;
   for (const anchor of anchors) {
     if (seen.has(anchor.id)) continue;
     const nodes = [anchor], links = [];
@@ -266,9 +272,6 @@ export function powerNetworks(state) {
     }
     networks.push({ nodes, links, consumers: [], supply: 0, demand: 0, fraction: 0 });
   }
-  const consumers = sites.filter(site => Object.hasOwn(consumerTypes,site.kind))
-    .concat(state.industry.workshops.filter(site => site.electric),state.orchards.filter(orchard => orchard.yard)
-      .map(orchard => ({...orchard.basket,id:`yard:${orchard.id}`,kind:'loadingYard',orchard})));
   for (const site of consumers) {
     let selected, nearest = GRID_COVERAGE;
     for (const net of networks) for (const node of net.nodes) {
@@ -399,33 +402,43 @@ export function advanceResearch(state, seconds, plan, water, earned) {
       : site.kind === 'robotCharger' && !state.robotics?.units.some(robot => robot.charge?.id === site.id
         && distance(robot,site) <= 1 && robot.battery < ROBOTICS.fullEnough) ? 0
       : site.kind === 'loadingYard' ? (site.orchard.ready.length > (site.orchard.readyStaged ?? 0)
-        && (site.orchard.readyStaged ?? 0) < site.orchard.yard + Number(state.upgrades.includes('reinforcedPallets')) ? consumerTypes.loadingYard : 0)
+        && (site.orchard.readyStaged ?? 0) < site.orchard.yard + Number(state.upgrades.includes('reinforcedPallets'))
+          + (state.upgrades.includes('yardExtension') ? LATE_UPGRADE_BALANCE.yardSlots : 0) ? consumerTypes.loadingYard : 0)
       : site.kind === 'pump' && hasResearch(state,'efficientPumps') ? power.efficientPumpDemand : consumerTypes[site.kind] ?? workshopDemand(state,site);
     const required = new Map(net.consumers.map(site => [site,want(site)]));
-    net.demand = [...required.values()].reduce((sum,value) => sum + value,0);
     const generators = net.nodes.filter(site => site.kind === 'generator' && !site.broken);
     const banks = net.nodes.filter(site => chargeCapacity(site));
     const renewable = net.nodes.reduce((sum,site) => sum + (site.kind === 'wheel' ? output.wheel : site.kind === 'turbine' ? output.turbine : 0),personalSupply.get(net) ?? 0);
     const thermal = generators.map(site => [site, Math.min(output.generator, output.generator * fuelSeconds(site) / seconds)]);
     for (const site of net.nodes) if (['wheel','turbine'].includes(site.kind)) site.output = output[site.kind];
-    net.supply = renewable + thermal.reduce((sum,[,cap]) => sum + cap,0);
+    const dispatch = nativePowerDispatch(net.consumers.map(site=>({demand:required.get(site),interruptible:['lamp','robotCharger'].includes(site.kind)})),
+      thermal.map(([,capacity])=>capacity),banks.map(site=>({capacity:chargeCapacity(site),charge:site.charge ?? 0})),
+      renewable,seconds,power.batteryChargeRate,power.batteryDrawRate,hasResearch(state,'overloadProtection'));
     const suspended = new Set();
-    if (hasResearch(state,'overloadProtection') && net.supply < net.demand) {
-      for (const [site,need] of required) {
-        if (net.demand <= net.supply) break;
-        if (need && ['lamp','robotCharger'].includes(site.kind)) {
-          net.demand -= need;
-          suspended.add(site);
+    let remaining, charging;
+    if (dispatch) {
+      net.supply=dispatch.supply;
+      net.demand=dispatch.demand;
+      net.consumers.forEach((site,index)=>{if (dispatch.suspended[index]) suspended.add(site);});
+    } else {
+      net.demand = [...required.values()].reduce((sum,value) => sum + value,0);
+      net.supply = renewable + thermal.reduce((sum,[,cap]) => sum + cap,0);
+      if (hasResearch(state,'overloadProtection') && net.supply < net.demand) {
+        for (const [site,need] of required) {
+          if (net.demand <= net.supply) break;
+          if (need && ['lamp','robotCharger'].includes(site.kind)) {
+            net.demand -= need;
+            suspended.add(site);
+          }
         }
       }
+      charging = net.demand > 0 && net.supply >= net.demand
+        ? Math.min(power.batteryChargeRate,banks.reduce((sum,site) => sum + (chargeCapacity(site) - (site.charge ?? 0)) / seconds,0)) : 0;
+      remaining = Math.max(0,net.demand + charging - renewable);
     }
-    let remaining = Math.max(0,net.demand - renewable);
-    const charging = net.demand > 0 && net.supply >= net.demand
-      ? Math.min(power.batteryChargeRate,banks.reduce((sum,site) => sum + (chargeCapacity(site) - (site.charge ?? 0)) / seconds,0)) : 0;
-    remaining = Math.max(0,net.demand + charging - renewable);
-    for (const [site,cap] of thermal) {
-      const spent = Math.min(remaining,cap);
-      remaining -= spent;
+    for (const [index,[site,cap]] of thermal.entries()) {
+      const spent = dispatch ? dispatch.spent[index] : Math.min(remaining,cap);
+      if (!dispatch) remaining -= spent;
       site.output = spent;
       if (spent) useFuel(site,seconds * spent / output.generator);
       const operator = atSite.get(site.id);
@@ -438,21 +451,26 @@ export function advanceResearch(state, seconds, plan, water, earned) {
         if (operator && Math.floor(site.wear / power.maintenanceInterval) > Math.floor((site.wear - seconds * spent / output.generator * power.operatorWear) / power.maintenanceInterval)) earned?.(operator,'operator');
       }
     }
-    const served = Math.max(0,net.demand - remaining);
-    let storageNeed = net.demand - served;
-    for (const bank of banks) if (storageNeed > 0 && bank.charge > 0) {
-      const drawn = Math.min(power.batteryDrawRate,storageNeed,bank.charge / seconds);
-      bank.charge -= drawn * seconds;
-      storageNeed -= drawn;
-    }
-    let surplus = Math.max(0,charging - remaining);
-    for (const bank of banks) if (surplus > 0) {
-      const stored = Math.min(surplus,(chargeCapacity(bank) - (bank.charge ?? 0)) / seconds);
-      bank.charge = (bank.charge ?? 0) + stored * seconds;
-      surplus -= stored;
+    if (dispatch) {
+      banks.forEach((site,index)=>{if (dispatch.charges[index] !== undefined) site.charge=dispatch.charges[index];});
+      net.fraction=dispatch.fraction;
+    } else {
+      const served = Math.max(0,net.demand - remaining);
+      let storageNeed = net.demand - served;
+      for (const bank of banks) if (storageNeed > 0 && bank.charge > 0) {
+        const drawn = Math.min(power.batteryDrawRate,storageNeed,bank.charge / seconds);
+        bank.charge -= drawn * seconds;
+        storageNeed -= drawn;
+      }
+      let surplus = Math.max(0,charging - remaining);
+      for (const bank of banks) if (surplus > 0) {
+        const stored = Math.min(surplus,(chargeCapacity(bank) - (bank.charge ?? 0)) / seconds);
+        bank.charge = (bank.charge ?? 0) + stored * seconds;
+        surplus -= stored;
+      }
+      net.fraction = net.demand ? (net.demand - storageNeed) / net.demand : 0;
     }
     for (const node of net.nodes) node.grid = { supply:net.supply, demand:net.demand };
-    net.fraction = net.demand ? (net.demand - storageNeed) / net.demand : 0;
     for (const site of net.consumers) {
       site.power = suspended.has(site) ? 0 : net.fraction;
       if (site.kind === 'loadingYard') site.orchard.yardPower = site.power;

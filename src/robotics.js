@@ -1,15 +1,15 @@
-import { CONTRACT_BALANCE, GOODS, RECIPES, POWER_BALANCE, ROBOTICS as rules } from './config.js';
+import { CONTRACT_BALANCE, GOODS, RECIPES, MINERAL_SUPPLY, POWER_BALANCE, ROBOTICS as rules, LATE_UPGRADE_BALANCE } from './config.js';
 import { SCIENTIST_TARGET, scientistStall } from './commission.js';
 import { riverDry } from './expeditions.js';
 import {
-  adjustStock, canCraft, canMine, deliveryOffers, homeId, incomingGoods,
+  adjustStock, canCraft, canMine, deliveryOffers, freightIndex, homeId, incomingGoods,
   industrySite, loadFreight, nearestHome, restockWorkshopJars, robotTractorTrip, startRobotProduction, stockCount, unloadFreight, workshopInputs,
 } from './industry.js';
 import { HOUSE, VARIETIES, isFieldCrop } from './orchard.js';
 import { blendObservation, newRobotNetwork, noteRobotEvent, observeOperation, rememberRobotObservation, workerOnDuty } from './robot-memory.js';
 import { distance, followRoute } from './routes.js';
 import { powerNetworks, researchActions, researchQuote } from './research.js';
-import { canServe, frontCustomer, serveWithRobot } from './trade.js';
+import { canServe, frontCustomer, serveWithRobot, canDigClay, clayBank, digClay, storeClay, wildHarvest } from './trade.js';
 import { riverDistance } from './terrain.js';
 
 const sites = state => state.research?.sites ?? [];
@@ -17,9 +17,21 @@ export const robotCenters = state => sites(state).filter(site => site.kind === '
 export const robotGeneration = state => state.research?.projects.includes('robotNetwork') ? 3
   : state.research?.projects.includes('robotPlanning') ? 2 : 1;
 export const robotModels = ['', 'Мята', 'Горн', 'Контур'];
+// Names are stable even for legacy saves and across generation changes.
+export function robotName(robot) {
+  const index = Math.max(0,(robot.number || 1)-1);
+  const suffix = Math.floor(index/rules.names.length);
+  return rules.names[index%rules.names.length] + (suffix ? `-${suffix+1}` : '');
+}
 export const robotMaterials = rules.materials;
 export const robotLimit = state => robotCenters(state).length * rules.perCenter;
 export const robotPrice = state => Math.ceil(rules.buildCoins * rules.buildGrowth ** (state.robotics?.units.length ?? 0));
+export const robotDrain = (state,rate) => rate * (state.upgrades.includes('robotEfficientCells') ? LATE_UPGRADE_BALANCE.robotDrain : 1);
+export const robotChargeRate = state => rules.chargeRate * (state.upgrades.includes('robotChargeCoils') ? LATE_UPGRADE_BALANCE.robotChargeRate : 1);
+export const robotCargoCapacity = (state,generation=robotGeneration(state)) => rules.capacity[generation]
+  + (state.upgrades.includes('robotCargoRacks') ? LATE_UPGRADE_BALANCE.robotCargo : 0);
+export const robotBasketCapacity = (state,generation=robotGeneration(state)) => rules.baskets[generation]
+  + (state.upgrades.includes('robotCargoRacks') ? LATE_UPGRADE_BALANCE.robotBaskets : 0);
 
 export function coolingAvailable(state, center, powered = true) {
   return !riverDry(state) && (riverDistance(center) <= rules.intakeReach || sites(state).some(site =>
@@ -71,6 +83,9 @@ export function robotPoint(state,id) {
   if (id === 'house') return HOUSE;
   if (id === SCIENTIST_TARGET) return state.scientist?.stage === 'accepted' ? scientistStall(state) : null;
   if (id?.startsWith('stall:')) return state.trade.stalls.find(stall => `stall:${stall.id}` === id);
+  if (id === 'clay-bank') return clayBank();
+  if (id?.startsWith('wild:')) return state.trade.wild.find(patch => `wild:${patch.id}` === id);
+  if (id?.startsWith('flower:')) return state.flowers.find(flower => `flower:${flower.id}` === id);
   const orchard = state.orchards.find(orchard => orchard.id === id);
   return orchard?.basket ?? industrySite(state,id) ?? sites(state).find(site => site.id === id)
     ?? state.trees.find(tree => `plant:${tree.id}` === id);
@@ -82,8 +97,8 @@ const routeLength = (origin,route) => route.points.slice(route.index)
 const routeKey = ({source,to}) => `${source}→${to}`;
 const pickupKey = ({source,item}) => `load|${source}|${item}`;
 const demandKey = ({to,item}) => `${to}|${item}`;
-const carries = task => task.kind === 'freight' || task.kind === 'harvest';
-const jobKey = task => task.kind === 'freight' ? `${routeKey(task)}|${task.item}` : `${task.kind}|${task.to}`;
+const carries = task => ['freight','harvest','forage','digClay'].includes(task.kind);
+const jobKey = task => task.kind === 'freight' ? `${routeKey(task)}|${task.item}` : `${task.kind}|${task.source ?? task.to}`;
 function topology(state) {
   const versions = state.upgrades.filter(key => ['roots','plot1','plot2'].includes(key));
   const plots = state.orchards.map(({id,plot,basket}) => [id,plot?.x,plot?.y,basket.x,basket.y]);
@@ -97,13 +112,13 @@ const routeStamp = (map,job) => `${map}:${job.from.x},${job.from.y}:${job.toPoin
 const live = (state,entry) => entry && state.time - entry.last <= rules.recentMs * (state.upgrades.includes('sharedLog') ? 1.6 : 1);
 const generators = state => sites(state).filter(site => site.kind === 'generator');
 
-export function workshopForecast(state, shop) {
+export function workshopForecast(state, shop, inbound=(id,item)=>incomingGoods(state,id,item)) {
   const prior = state.robotics?.stations[shop.id];
   const sample = live(state,prior) && prior.recipe === shop.recipe ? prior : null;
   const needs = workshopInputs(shop);
   const inputs = Object.entries(needs).map(([item,perBatch]) => {
     const stock = shop.inputs[item] ?? 0;
-    const incoming = incomingGoods(state,shop.id,item);
+    const incoming = inbound(shop.id,item);
     const consecutive = Math.floor(stock / perBatch);
     const cadence = sample?.cadence;
     const horizon = consecutive > 0 && !cadence ? null : Math.max(0,(shop.batch?.until ?? state.time) - state.time) + consecutive * (cadence ?? 0);
@@ -133,7 +148,7 @@ function observeDemand(state, offers) {
     const continuous = previous && state.time - previous.last <= rules.demandTrendMs * 1.5;
     rememberRobotObservation(network.demand,key,{
       amount, since:continuous ? previous.since : state.time, last:state.time,
-      trend:continuous ? blendObservation(previous.trend,amount - previous.amount,network.online) : 0,
+      trend:continuous ? blendObservation(previous.trend,amount - previous.amount,network.online,state.upgrades) : 0,
     });
   }
 }
@@ -146,10 +161,11 @@ function reliefAt(state,id) {
 function unstaffed(state,site,role) {
   return !state.workers.some(worker => worker.siteId === site.id && worker.workRole === role && workerOnDuty(worker));
 }
+const roleUnstaffed = (state,role) => !state.workers.some(worker=>worker.workRole===role && workerOnDuty(worker));
 
 function localWork(state,generation,robot,emergency) {
   const occupied = new Set(state.robotics.units.filter(robot => robot.task?.kind !== 'freight')
-    .map(({task}) => task?.kind === 'harvest' ? task.source : task?.to));
+    .map(({task}) => task?.source ?? task?.to));
   const repairs = generation >= 3 ? generators(state).filter(site => {
     const cost = state.research.projects.includes('controls') ? POWER_BALANCE.controlsCoalRepair : POWER_BALANCE.coalRepair;
     return !occupied.has(site.id) && site.broken && unstaffed(state,site,'operator') && stockCount(state,'coal') >= cost
@@ -199,6 +215,29 @@ function localWork(state,generation,robot,emergency) {
     options.push({kind:'mine',to:mine.id,from:mine,toPoint:mine,priority:3,item:'coal',amount:1,
       workMs:rules.mineWorkMs,reason:'Шахта свободна, на площадке есть место для угля.'});
   }
+  if (generation >= 3) {
+    if (state.trade.berryKnown && roleUnstaffed(state,'forage')) {
+      for (const patch of state.trade.wild) {
+        const source = `wild:${patch.id}`;
+        if (!patch.fruit || occupied.has(source) || state.jobs.some(job=>job.patchId===patch.id && job.phase==='toPatch')) continue;
+        const home = nearestHome(state,patch);
+        options.push({kind:'forage',source,to:homeId(home),from:patch,toPoint:home,item:'berries',
+          amount:Math.min(patch.fruit,rules.forageCargo),priority:3,workMs:0,reason:'Спелые дикие ягоды остались без сборщика.'});
+      }
+    }
+    if (canDigClay(state) && roleUnstaffed(state,'digClay') && !occupied.has('clay-bank')
+      && !state.jobs.some(job=>job.kind==='digClay' && job.phase==='toBank')) {
+      const bank=clayBank(), home=nearestHome(state,bank);
+      options.push({kind:'digClay',source:'clay-bank',to:homeId(home),from:bank,toPoint:home,item:'clay',
+        amount:MINERAL_SUPPLY.clay.amount,priority:4,workMs:0,reason:'Берег свободен. Глина нужна хозяйству.'});
+    }
+    if (state.workers.length && roleUnstaffed(state,'scout')) for (const flower of state.flowers) {
+      const id=`flower:${flower.id}`;
+      if (occupied.has(id)) continue;
+      options.push({kind:'scout',to:id,from:flower,toPoint:flower,amount:1,priority:4,workMs:0,
+        reason:'Обнаружен цветок бодрости, свободного разведчика нет.'});
+    }
+  }
   const orchardCrews = new Map(state.orchards.map(orchard => [orchard.id,new Set()]));
   for (const worker of state.workers) if (workerOnDuty(worker)) orchardCrews.get(worker.orchardId)?.add(worker.workRole);
   const claims = new Set(state.jobs.flatMap(job => [job.tree,job.treeId]));
@@ -231,7 +270,7 @@ function returnPath(actor,bases,plan) {
   return best;
 }
 
-function chooseTask(state, robot, generation, bases, plan, offers, map, emergency) {
+function chooseTask(state, robot, generation, bases, plan, offers, map, emergency, inbound) {
   const network = state.robotics;
   const speed = rules.speed[generation];
   const loadEstimate = job => {
@@ -239,7 +278,7 @@ function chooseTask(state, robot, generation, bases, plan, offers, map, emergenc
     return live(state,estimate) ? estimate.ms : rules.pickupMs[generation];
   };
   const generatorIds = new Set(generators(state).map(site => site.id));
-  const forecasts = new Map(generation < 2 ? [] : state.industry.workshops.map(shop => [shop.id,workshopForecast(state,shop)]));
+  const forecasts = new Map(generation < 2 ? [] : state.industry.workshops.map(shop => [shop.id,workshopForecast(state,shop,inbound)]));
   const dependent = new Map();
   if (generation >= 3) for (const [id,{inputs}] of forecasts) for (const input of inputs) {
     if (!input.covered) dependent.set(input.item,(dependent.get(input.item) ?? 0) + (state.industry.priority[id] ?? 1));
@@ -295,8 +334,8 @@ function chooseTask(state, robot, generation, bases, plan, offers, map, emergenc
     if (!back) continue;
     const pickup = duration(routeLength(robot,route),speed);
     const transit = loadedRoute ? duration(routeLength(job.from,loadedRoute),speed) : job.workMs;
-    const energy = rules.travelDrain * (pickup + duration(back.length,speed) + (loadedRoute ? transit : 0)) / 1000
-      + (loadedRoute ? 0 : job.workMs * (job.kind === 'drive' ? rules.inCabDrain : rules.workDrain) / 1000);
+    const energy = robotDrain(state,rules.travelDrain) * (pickup + duration(back.length,speed) + (loadedRoute ? transit : 0)) / 1000
+      + (loadedRoute ? 0 : job.workMs * robotDrain(state,job.kind === 'drive' ? rules.inCabDrain : rules.workDrain) / 1000);
     if (energy + rules.safeCharge > robot.battery) {
       batteryLimited = true;
       continue;
@@ -327,8 +366,9 @@ function fail(state,robot,why,map) {
 }
 
 function drive(state,robot,route,seconds,generation,onMove) {
-  return followRoute(robot,route,rules.speed[generation],Math.min(seconds,robot.battery / rules.travelDrain),state.industry.roads,spent => {
-    robot.battery = Math.max(0,robot.battery - spent * rules.travelDrain);
+  const drain=robotDrain(state,rules.travelDrain);
+  return followRoute(robot,route,rules.speed[generation],Math.min(seconds,robot.battery / drain),state.industry.roads,spent => {
+    robot.battery = Math.max(0,robot.battery - spent * drain);
     onMove?.(spent * 1000);
   });
 }
@@ -347,13 +387,27 @@ function chargeRobot(state,robot,bases,plan,seconds,generation) {
     }
     noteRobotEvent(state,{type:'charge',robot:robot.id,to:base.id});
   }
+  // A protected emergency reserve cannot be used for ordinary work. It
+  // allows even a fully discharged robot to crawl back to a powered charger.
+  // No cargo is lost and no battery is magically restored out in the garden.
+  if (!robot.battery) {
+    if (!robot.rescue && distance(robot,base)>1) {
+      robot.rescue=true;
+      noteRobotEvent(state,{type:'recover',robot:robot.id,to:base.id,why:'Основная батарея разрядилась. Возвращается на аварийном резерве.'});
+    }
+    robot.status='recovering';
+    if (!followRoute(robot,robot.charge.route,rules.rescueSpeed,seconds,state.industry.roads)) return;
+  } else if (!drive(state,robot,robot.charge.route,seconds,generation)) {
+    robot.status='charging';
+    return;
+  }
+  delete robot.rescue;
   robot.status = 'charging';
-  if (!drive(state,robot,robot.charge.route,seconds,generation)) return;
   const ahead = state.robotics.units.filter(unit => unit.charge?.id === base.id && unit.battery < rules.fullEnough
     && distance(unit,base) <= 1).sort((a,b) => (a.chargeArrived ?? state.time) - (b.chargeArrived ?? state.time) || a.number-b.number);
   robot.chargeArrived ??= state.time;
   if (ahead.indexOf(robot) >= 1 + Number(Boolean(base.extraDock))) return;
-  robot.battery = Math.min(rules.battery,robot.battery + rules.chargeRate * base.power * seconds);
+  robot.battery = Math.min(rules.battery,robot.battery + robotChargeRate(state) * base.power * seconds);
   if (base.kind === 'dataCenter') robot.water = rules.waterTank;
   if (robot.battery >= rules.fullEnough) {
     delete robot.charge;
@@ -372,8 +426,8 @@ function complete(state,robot,task) {
       const ms = task.travel * rules.speed[task.generation] / rules.speed[robotGeneration(state)];
       const oldMs = old ? old.ms * rules.speed[old.generation] / rules.speed[robotGeneration(state)] : null;
       rememberRobotObservation(network.routes,key,{source:task.source,to:task.to,stamp:task.stamp,
-        ms:blendObservation(oldMs,ms,network.online),
-        spread:blendObservation(old?.spread,Math.abs((oldMs ?? ms) - ms),network.online), samples:(old?.samples ?? 0) + 1, generation:robotGeneration(state),last:state.time});
+        ms:blendObservation(oldMs,ms,network.online,state.upgrades),
+        spread:blendObservation(old?.spread,Math.abs((oldMs ?? ms) - ms),network.online,state.upgrades), samples:(old?.samples ?? 0) + 1, generation:robotGeneration(state),last:state.time});
       noteRobotEvent(state,{type:'learned',robot:robot.id,from:task.source,to:task.to,spent:ms,
         why:`Оценка пути: ${Math.round(network.routes[key].ms/1000)} с · замеров: ${network.routes[key].samples}.`});
     }
@@ -416,21 +470,23 @@ function activeStationJob(state,task,site) {
   return state.research.active === task.project && unstaffed(state,site,'researcher');
 }
 
-function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest,map) {
+function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest,flower,map) {
   const {task} = robot;
   if (task.working) {
     const site = robotPoint(state,task.to);
     if (task.kind === 'drive') {
-      if (site?.trip?.robotId === robot.id) robot.battery = Math.max(0,robot.battery - rules.inCabDrain * seconds);
+      if (site?.trip?.robotId === robot.id) robot.battery = Math.max(0,robot.battery - robotDrain(state,rules.inCabDrain) * seconds);
+      else if (task.interrupted) {fail(state,robot,'Рейс прерван, груз возвращён на склад.',map);robot.refuel=true;}
       else complete(state,robot,task);
       return;
     }
     if (['research','serve','repair'].includes(task.kind)) {
+      if (!robot.battery) {fail(state,robot,'Батарея разрядилась, требуется зарядка.',map);robot.refuel=true;return;}
       if (!site || !activeStationJob(state,task,site)) {
         fail(state,robot,'Работа на станции больше не нужна.',map);
         return;
       }
-      robot.battery = Math.max(0,robot.battery - rules.workDrain * seconds);
+      robot.battery = Math.max(0,robot.battery - robotDrain(state,rules.workDrain) * seconds);
       task.worked = (task.worked ?? 0) + seconds * 1000;
       if (task.worked >= task.workMs) {
         const accepted = task.kind === 'serve' ? serveWithRobot(state,site,task.customerId)
@@ -441,8 +497,17 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
       return;
     }
     if (site && (site.batch?.robotId === robot.id || site.mineRobot === robot.id)) {
+      if (!robot.battery) {
+        // Preserve the committed batch and its paid ingredients, but release
+        // the robot so a stalled factory cannot trap it forever.
+        if(site.batch?.robotId===robot.id)delete site.batch.robotId;
+        if(site.mineRobot===robot.id)delete site.mineRobot;
+        fail(state,robot,'Батарея разрядилась. Незавершённая партия остаётся на станции.',map);
+        robot.refuel=true;
+        return;
+      }
       robot.status = 'working';
-      robot.battery = Math.max(0,robot.battery - rules.workDrain * seconds);
+      robot.battery = Math.max(0,robot.battery - robotDrain(state,rules.workDrain) * seconds);
     } else complete(state,robot,task);
     return;
   }
@@ -510,7 +575,8 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
       }
       const input = point.kind === 'workshop' && RECIPES[point.recipe]?.needs[task.item];
       const before = input && (point.inputs[task.item] ?? 0);
-      unloadFreight(state,task.kind === 'harvest' ? {...task,source:task.orchard} : task,deposit);
+      if (task.kind==='digClay') storeClay(state,task.amount,nearestHome(state,point));
+      else unloadFreight(state,task.kind === 'harvest' ? {...task,source:task.orchard} : task,deposit);
       if (input && before < input && point.inputs[task.item] >= input) {
         task.impact = `Запаса этого ингредиента теперь хватит на ${Math.floor(point.inputs[task.item]/input)} парт. До доставки не хватало даже на одну.`;
       }
@@ -518,9 +584,23 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
       return;
     }
     const destination = robotPoint(state,task.to);
+    const load = () => {
+      if (task.kind==='harvest') return loadHarvest(state,task,point,harvest);
+      if (task.kind==='forage') {
+        if (!roleUnstaffed(state,'forage') || state.jobs.some(job=>job.patchId===point.id && job.phase==='toPatch')) return false;
+        task.amount=wildHarvest(state,point,task.amount);
+        return task.amount>0;
+      }
+      if (task.kind==='digClay') {
+        if (!roleUnstaffed(state,'digClay') || state.jobs.some(job=>job.kind==='digClay' && job.phase==='toBank')) return false;
+        task.amount=digClay(state);
+        return task.amount>0;
+      }
+      return loadFreight(state,task);
+    };
     if (!destination || state.industry.paused[task.to] || state.industry.paused[task.source]
       || !(task.route = plan(robot,destination))
-      || !(task.kind === 'harvest' ? loadHarvest(state,task,point,harvest) : loadFreight(state,task))) {
+      || !load()) {
       fail(state,robot,'Груз забрали или его станция закрылась.',map);
       return;
     }
@@ -534,7 +614,10 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
       spent:state.time - task.started,why:task.item === 'basket' && task.relief ? `Освобождено место для урожая. При выборе рейса у корзины ждали сборщики: ${task.relief}.` : undefined});
     return;
   }
-  if (task.kind === 'water') {
+  if (task.kind === 'scout') {
+    if (!roleUnstaffed(state,'scout') || !flower?.(point.id)) {fail(state,robot,'Цветок уже собран или разведчик вернулся к работе.',map);return;}
+    complete(state,robot,task);
+  } else if (task.kind === 'water') {
     const orchard = state.orchards.find(orchard => orchard.id === point.orchardId);
     if (riverDry(state) || !robot.water || !orchard || point.readyAt !== null || point.fruit
       || state.jobs.some(job => job.tree === point.id)
@@ -548,8 +631,8 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
   } else if (task.kind === 'drive') {
     const trip = robotTractorTrip(state,point);
     const back = trip && returnPath(trip.nextDrop?.toPoint ?? trip.toPoint,bases,plan);
-    if (!back || robot.battery < rules.safeCharge + rules.inCabDrain * trip.workMs / 1000
-      + rules.travelDrain * duration(back.length,rules.speed[generation]) / 1000) {
+    if (!back || robot.battery < rules.safeCharge + robotDrain(state,rules.inCabDrain) * trip.workMs / 1000
+      + robotDrain(state,rules.travelDrain) * duration(back.length,rules.speed[generation]) / 1000) {
       fail(state,robot,'Для рейса трактора не хватает груза, топлива или заряда.',map);
       return;
     }
@@ -565,7 +648,7 @@ function runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest
   } else fail(state,robot,'Место заняли или материалы закончились.',map);
 }
 
-export function advanceRobotics(state,seconds,{plan,deposit,water,harvest}) {
+export function advanceRobotics(state,seconds,{plan,deposit,water,harvest,flower}) {
   const centers = robotCenters(state);
   if (!centers.length && !state.robotics) return;
   const network = state.robotics ??= newRobotNetwork();
@@ -580,8 +663,8 @@ export function advanceRobotics(state,seconds,{plan,deposit,water,harvest}) {
   const cooled = !online && generation >= 3 && network.units.length ? centers.filter(site => coolingAvailable(state,site,false)) : [];
   const emergency = cooled.length ? new Set(powerNetworks(state).filter(net => net.consumers.some(site => cooled.includes(site)))
     .flatMap(net => net.nodes.filter(site => site.kind === 'generator').map(site => site.id))) : null;
-  const offers = () => deliveryOffers(state,rules.capacity[generation]
-    + (state.contracts?.awards.gardenFleet && !state.contracts.awardSites?.gardenFleet ? CONTRACT_BALANCE.majorCargoBonus : 0),rules.baskets[generation],generation);
+  const offers = index => deliveryOffers(state,robotCargoCapacity(state,generation)
+    + (state.contracts?.awards.gardenFleet && !state.contracts.awardSites?.gardenFleet ? CONTRACT_BALANCE.majorCargoBonus : 0),robotBasketCapacity(state,generation),generation,index);
   if (online && state.time >= (network.observeAt ?? 0)) {
     if (generation >= 2 && network.units.length) for (const shop of state.industry.workshops) {
       if (shop.level < 3 && !state.industry.paused[shop.id] && unstaffed(state,shop,'maker')) restockWorkshopJars(state,shop);
@@ -595,10 +678,11 @@ export function advanceRobotics(state,seconds,{plan,deposit,water,harvest}) {
         delete robot.refuel;
         if (robot.task?.loaded) delete robot.task.route;
       }
-    } else if (robot.task) runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest,map);
+    } else if (robot.task) runTask(state,robot,seconds,generation,bases,plan,deposit,water,harvest,flower,map);
     else if (!online && !emergency?.size) robot.status = 'offline';
     else if (state.time >= (robot.planAt ?? 0)) {
-      const {task,batteryLimited} = chooseTask(state,robot,generation,online ? bases : cooled,plan,online ? offers() : [],map,online ? null : emergency);
+      const index=freightIndex(state);
+      const {task,batteryLimited} = chooseTask(state,robot,generation,online ? bases : cooled,plan,online ? offers(index) : [],map,online ? null : emergency,index.incoming);
       if (task) {
         robot.task = task;
         robot.status = 'approach';
@@ -629,9 +713,9 @@ export function validRobotics(data) {
     && data.totals && ['deliveries','units','relief'].every(key => quantity(data.totals[key]))
     && data.units.every(robot => point(robot) && /^robot:\d+$/.test(robot.id) && quantity(robot.number)
       && Number.isFinite(robot.battery) && robot.battery >= 0 && robot.battery <= rules.battery
-      && ['idle','offline','charging','approach','loading','working','hauling'].includes(robot.status)
+      && ['idle','offline','charging','recovering','approach','loading','working','hauling'].includes(robot.status)
       && ['deliveries','units','jobs','water'].every(key => quantity(robot[key])) && robot.water <= rules.waterTank && route(robot.charge?.route)
-      && (!robot.task || ['freight','craft','mine','water','serve','repair','research','harvest','drive'].includes(robot.task.kind) && typeof robot.task.to === 'string'
+      && (!robot.task || ['freight','craft','mine','water','serve','repair','research','harvest','drive','forage','digClay','scout'].includes(robot.task.kind) && typeof robot.task.to === 'string'
         && point(robot.task.from) && point(robot.task.toPoint) && quantity(robot.task.amount) && route(robot.task.route)
         && (!carries(robot.task) || typeof robot.task.source === 'string'
           && (robot.task.kind === 'harvest' || robot.task.item === 'basket' ? !robot.task.loaded || Array.isArray(robot.task.baskets)

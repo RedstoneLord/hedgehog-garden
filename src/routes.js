@@ -1,3 +1,4 @@
+import { nativeEngine, nativePoint, nativeGridRoute, nativeGardenRoute, nativeRoadLevel } from './native-engine.js';
 import { PATH_BALANCE } from './config.js';
 import { fenceSegments, PIXEL, terrainKind, TRADE_ROADS, WORLD } from './terrain.js';
 
@@ -7,7 +8,12 @@ const rows = WORLD.height / CELL;
 const { roadSpeed, pavedSpeed } = PATH_BALANCE;
 const steps = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
 const surface = new Uint8Array(columns * rows);
-const edges = new Map();
+// Four undirected neighbour edges per cell, with zero denoting an uncached cost.
+const edges = new Float64Array(surface.length * 4);
+const searchScores = new Float64Array(surface.length);
+const searchParents = new Int32Array(surface.length);
+const searchMarks = new Uint32Array(surface.length);
+let searchVersion = 0;
 const cache = new Map();
 const roadAccess = new Map();
 const cellLinks = new Map();
@@ -25,6 +31,7 @@ const cellPoint = id => ({ x: WORLD.x + ((id % columns) + .5) * CELL, y: WORLD.y
 const onMap = ({ x, y }) => x >= WORLD.x && y >= WORLD.y && x < WORLD.x + WORLD.width && y < WORLD.y + WORLD.height;
 
 function lineCost(from, to) {
+  if (nativeEngine && nativePoint(from) && nativePoint(to)) return nativeEngine.movement_cost(from.x,from.y,to.x,to.y);
   const length = distance(from, to);
   const samples = Math.max(1, Math.ceil(length / (PIXEL / 2)));
   let cost = 0;
@@ -38,7 +45,12 @@ function lineCost(from, to) {
   return cost * length / samples;
 }
 
-export const canWalkStraight = (from, to) => Number.isFinite(lineCost(from, to));
+const straightRoutes = new Map();
+export function canWalkStraight(from,to) {
+  const key = `${pointKey(from)}:${pointKey(to)}`;
+  if (straightRoutes.has(key)) return straightRoutes.get(key);
+  return remember(straightRoutes,key,Number.isFinite(lineCost(from,to)));
+}
 
 const roadNodes = new Map();
 const roadSegments = [];
@@ -130,9 +142,11 @@ function cellSurface(id) {
 }
 
 function edgeCost(a, b) {
-  const key = Math.min(a, b) * surface.length + Math.max(a, b);
-  if (!edges.has(key)) edges.set(key, lineCost(cellPoint(a), cellPoint(b)));
-  return edges.get(key);
+  const difference = Math.abs(a - b);
+  const direction = difference === 1 ? 0 : difference === columns - 1 ? 1 : difference === columns ? 2 : 3;
+  const key = Math.min(a,b) * 4 + direction;
+  if (!edges[key]) edges[key] = lineCost(cellPoint(a),cellPoint(b));
+  return edges[key];
 }
 
 function push(queue, item) {
@@ -208,14 +222,26 @@ function baseRoute(from, to) {
   }
   const road = distance(from, destination) >= PATH_BALANCE.roadTripRange && roadTrip(from, destination, direct);
   if (road) return remember(cache, key, road);
+  const native = nativeGridRoute(from,destination,direct);
+  if (native !== undefined) return remember(cache,key,native);
   const targets = new Map(connect(to).map(({ id, cost }) => [id, cost]));
   const pending = [];
-  const scores = new Map();
-  const parents = new Map();
-  const estimate = id => distance(cellPoint(id), to) / roadSpeed;
+  searchVersion = (searchVersion + 1) >>> 0;
+  if (!searchVersion) {
+    searchMarks.fill(0);
+    searchVersion = 1;
+  }
+  const version = searchVersion;
+  const score = id => searchMarks[id] === version ? searchScores[id] : Infinity;
+  const visit = (id,cost,parent) => {
+    searchMarks[id] = version;
+    searchScores[id] = cost;
+    searchParents[id] = parent;
+  };
+  const estimate = id => Math.hypot(WORLD.x + ((id % columns) + .5) * CELL - to.x,
+    WORLD.y + (Math.floor(id / columns) + .5) * CELL - to.y) / roadSpeed;
   for (const { id, cost } of connect(from)) {
-    scores.set(id, cost);
-    parents.set(id, -1);
+    visit(id,cost,-1);
     push(pending, { id, cost, priority: cost + estimate(id) });
   }
 
@@ -224,7 +250,7 @@ function baseRoute(from, to) {
   while (pending.length) {
     const { id, cost, priority } = pop(pending);
     if (priority >= best) break;
-    if (scores.get(id) !== cost) continue;
+    if (score(id) !== cost) continue;
     if (targets.has(id) && cost + targets.get(id) < best) {
       best = cost + targets.get(id);
       finish = id;
@@ -236,15 +262,14 @@ function baseRoute(from, to) {
       const next = (y + dy) * columns + x + dx;
       if (cellSurface(next) !== 1) continue;
       const candidate = cost + edgeCost(id, next);
-      if (candidate >= (scores.get(next) ?? Infinity)) continue;
-      scores.set(next, candidate);
-      parents.set(next, id);
+      if (candidate >= score(next)) continue;
+      visit(next,candidate,id);
       push(pending, { id: next, cost: candidate, priority: candidate + estimate(next) });
     }
   }
   if (!Number.isFinite(best)) return remember(cache, key, null);
   const points = [destination];
-  for (let id = finish; id !== -1; id = parents.get(id)) points.push(cellPoint(id));
+  for (let id = finish; id !== -1; id = searchParents[id]) points.push(cellPoint(id));
   const route = { cost: best, points: compactRoute(from, points.reverse()) };
   return remember(cache, key, route);
 }
@@ -274,9 +299,21 @@ export function closestRoadSegment(point) {
   return best < 40 ? result : null;
 }
 
+const roadSignature = roads => roads.map(({from,to,level}) => `${pointKey(from)}:${pointKey(to)}:${level}`).join(';');
+let walkingNetwork;
+function walkingGraph(roads) {
+  const signature = roadSignature(roads);
+  if (walkingNetwork?.signature !== signature) walkingNetwork = {signature,routes:new Map()};
+  return walkingNetwork;
+}
+
 export function findRoute(from, to, roads = []) {
+  if (!roads.length) return baseRoute(from,to);
+  const routes = walkingGraph(roads).routes;
+  const key = `${pointKey(from)}:${pointKey(to)}`;
+  if (routes.has(key)) return routes.get(key);
   let best = baseRoute(from, to);
-  if (!best || !roads.length) return best;
+  if (!best) return remember(routes,key,best);
   for (const road of roads) {
     const entry = projectRoad(from, road);
     const exit = projectRoad(to, road);
@@ -289,10 +326,12 @@ export function findRoute(from, to, roads = []) {
     const cost = enter.cost + travel + leave.cost;
     if (cost < best.cost) best = { cost, points: [...enter.points, exit, ...leave.points] };
   }
-  return best;
+  return remember(routes,key,best);
 }
 
-const renderPaths = new WeakMap();
+let renderPaths = new WeakMap();
+export const resetRenderPaths = () => { renderPaths = new WeakMap(); };
+export const setRenderPath = (actor,path) => renderPaths.set(actor,path);
 export const renderPath = actor => renderPaths.get(actor);
 
 export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
@@ -300,7 +339,7 @@ export function followRoute(actor, route, speed, seconds, roads = [], onMove) {
   while (remaining > 0 && route.index < route.points.length) {
     const point = route.points[route.index];
     const length = distance(actor, point);
-    const custom = roads.reduce((level, road) => roadGap(road, actor) < PATH_BALANCE.customRoadHalfWidth ? Math.max(level, road.level) : level, 0);
+    const custom = nativeRoadLevel(actor,roads,PATH_BALANCE.customRoadHalfWidth) ?? roads.reduce((level, road) => roadGap(road, actor) < PATH_BALANCE.customRoadHalfWidth ? Math.max(level, road.level) : level, 0);
     const multiplier = custom === 2 ? pavedSpeed : custom === 1 || terrainKind(actor) === 'road' ? roadSpeed : 1;
     const travel = Math.min(length, remaining * multiplier);
     if (travel) {
@@ -331,7 +370,7 @@ const MAX_DRIVEWAY = PATH_BALANCE.freightDriveway;
 let freightNetwork;
 
 function freightGraph(roads) {
-  const signature = roads.map(({ from, to, level }) => `${pointKey(from)}:${pointKey(to)}:${level}`).join(';');
+  const signature = roadSignature(roads);
   if (freightNetwork?.signature === signature) return freightNetwork;
   const segments = TRADE_ROADS.flatMap(road => road.slice(1).map((to, index) => {
     const from = road[index];
@@ -444,25 +483,47 @@ export function findFreightRoute(from, to, roads = []) {
 }
 
 const fenceCache = new Map();
+let gardenNetwork;
+function gardenGraph(roads,plots) {
+  const signature = roadSignature(roads) + '|' + plots.map(({x,y,width,height}) => `${x},${y},${width},${height}`).join(';');
+  if (gardenNetwork?.signature === signature) return gardenNetwork;
+  const segments = plots.flatMap(plot => {
+    const {x,y,width,height} = plot;
+    const key = `${x},${y},${width},${height}`;
+    return fenceCache.get(key) ?? remember(fenceCache,key,fenceSegments(plot));
+  });
+  const fences = [];
+  for (const [p,q] of segments) {
+    const vertical = p.x === q.x;
+    const fence = {vertical,boundary:vertical ? p.x : p.y,low:vertical ? p.y : p.x,high:vertical ? q.y : q.x};
+    const previous = fences.at(-1);
+    if (previous?.vertical === vertical && previous.boundary === fence.boundary && previous.high === fence.low) {
+      previous.high = fence.high;
+    } else fences.push(fence);
+  }
+  gardenNetwork = {signature,fences,routes:new Map(),lines:new Map()};
+  return gardenNetwork;
+}
 
 export function findGardenRoute(from, to, roads, plots) {
+  if (!plots.length) return findRoute(from,to,roads);
+  const network = gardenGraph(roads,plots);
+  const key = `${pointKey(from)}:${pointKey(to)}`;
+  if (network.routes.has(key)) return network.routes.get(key);
   const regular = findRoute(from, to, roads);
-  if (!regular || !plots.length) return regular;
-  const fences = plots.map(plot => {
-    const { x, y, width, height } = plot;
-    const key = `${x},${y},${width},${height}`;
-    return fenceCache.get(key) ?? remember(fenceCache, key, fenceSegments(plot));
-  });
-  const clear = (a,b) => fences.every(segments => segments.every(([p,q]) => {
-    const vertical = p.x === q.x;
-    const start = vertical ? a.x : a.y, end = vertical ? b.x : b.y;
-    const boundary = vertical ? p.x : p.y;
-    if (start === end || (start - boundary) * (end - boundary) > 0) return true;
-    const mix = (boundary - start) / (end - start);
-    const at = vertical ? a.y + mix * (b.y - a.y) : a.x + mix * (b.x - a.x);
-    return at < (vertical ? p.y : p.x) || at > (vertical ? q.y : q.x);
-  }));
-  if (regular.points.every((point, i) => clear(i ? regular.points[i-1] : from,point))) return regular;
+  if (!regular) return remember(network.routes,key,regular);
+  const clear = (a,b) => {
+    for (const fence of network.fences) {
+      const {vertical,boundary,low,high} = fence;
+      const start = vertical ? a.x : a.y, end = vertical ? b.x : b.y;
+      if (start === end || (start - boundary) * (end - boundary) > 0) continue;
+      const mix = (boundary - start) / (end - start);
+      const at = vertical ? a.y + mix * (b.y-a.y) : a.x + mix * (b.x-a.x);
+      if (at >= low && at <= high) return false;
+    }
+    return true;
+  };
+  if (regular.points.every((point, i) => clear(i ? regular.points[i-1] : from,point))) return remember(network.routes,key,regular);
   const bounds = [from, ...regular.points];
   const minX = Math.min(...bounds.map(p=>p.x)), maxX = Math.max(...bounds.map(p=>p.x));
   const minY = Math.min(...bounds.map(p=>p.y)), maxY = Math.max(...bounds.map(p=>p.y));
@@ -471,6 +532,8 @@ export function findGardenRoute(from, to, roads, plots) {
     { x:x-16, y:y-16 }, { x:x+w+16, y:y-16 }, { x:x-16, y:y+h+16 }, { x:x+w+16, y:y+h+16 },
     { x:x+w/2, y }, { x:x+w/2, y:y+h }, { x, y:y+h/2 }, { x:x+w, y:y+h/2 },
   ])];
+  const native = nativeGardenRoute(nodes,network.fences);
+  if (native !== undefined) return remember(network.routes,key,native);
   const scores = Array(nodes.length).fill(Infinity), parents = [], queue = [];
   scores[0]=0;
   push(queue, { id:0, priority:0 });
@@ -480,17 +543,19 @@ export function findGardenRoute(from, to, roads, plots) {
     if (id === 1) {
       const points = [to];
       for (let previous=parents[id]; previous; previous=parents[previous]) points.push(nodes[previous]);
-      return { points:points.reverse(), cost:priority };
+      return remember(network.routes,key,{points:points.reverse().map(({x,y}) => ({x,y})),cost:priority});
     }
     for (let next=1; next<nodes.length; next++) {
       if (next === id || scores[id] + distance(nodes[id],nodes[next]) / pavedSpeed >= scores[next]
         || !clear(nodes[id],nodes[next])) continue;
-      const cost = scores[id] + lineCost(nodes[id],nodes[next]);
+      const lineKey = `${pointKey(nodes[id])}:${pointKey(nodes[next])}`;
+      const length = network.lines.has(lineKey) ? network.lines.get(lineKey) : remember(network.lines,lineKey,lineCost(nodes[id],nodes[next]));
+      const cost = scores[id] + length;
       if (cost >= scores[next]) continue;
       scores[next]=cost;
       parents[next]=id;
       push(queue, { id:next, priority:cost });
     }
   }
-  return null;
+  return remember(network.routes,key,null);
 }

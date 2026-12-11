@@ -218,7 +218,9 @@ const robotPalettes = {
   3: { coat:['#19212f','#28344e','#384c70','#56648c','#768db0'], face:['#41536b','#9caec0','#697c97','#536780','#293b54'], light:'#83f1fa', plate:'#283f65' },
 };
 
-export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping = false, speaking = false, eyesClosed = false, className = '' }) {
+const hedgeAppearance = ['sex','quills','quillTips','skin','hat','pose','left','robotModel','robotLight','robotState','robotLow'];
+const hedgeSpriteProps = ['hidden','walking','sleeping','speaking','eyesClosed','className'];
+export const HedgeSprite = memo(function HedgeSprite({ hedge, hidden = false, walking = false, sleeping = false, speaking = false, eyesClosed = false, className = '' }) {
   const robot = robotPalettes[hedge.robotModel];
   const coat = robot?.coat ?? hedgehogVariant(hedge.quills)?.quills ?? quillColors[hedge.quills] ?? quillColors[0];
   const tips = robot?.coat ?? hedgehogVariant(hedge.quillTips)?.quills ?? quillColors[hedge.quillTips] ?? coat;
@@ -258,7 +260,8 @@ export function HedgeSprite({ hedge, hidden = false, walking = false, sleeping =
       </g>
     </g>
   </svg>;
-}
+},(before,after) => hedgeSpriteProps.every(key => before[key] === after[key])
+  && hedgeAppearance.every(key => before.hedge[key] === after.hedge[key]));
 
 export function SleepLetters({ className = '' }) {
   return <span aria-hidden="true" className={`sleep-letters ${className}`}><span>Z</span><span>z</span><span>z</span></span>;

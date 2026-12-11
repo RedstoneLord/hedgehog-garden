@@ -2,18 +2,48 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   act, advance, BALANCE, canMoveBasket, canPlaceSprinkler, canPlant, canSendBasket, flowerActive, flowerDetection, FOREST_WORKPLACE, groupCapacity, hirePrice,
-  importGame, newGame, nextLevelXp, orchardBeds, PLOTS, potatoAvailable, productionRate, restoreGame, seedPrice, UPGRADES, upgradeStatus, visibleUpgrades, workerActivity, workerCharacteristics, workerWorkplace,
+  importGame, newGame, nextLevelXp, orchardBeds, plotBounds, PLOTS, potatoAvailable, productionRate, restoreGame, seedPrice, UPGRADES, upgradeStatus, visibleUpgrades, workerActivity, workerCharacteristics, workerWorkplace,
 } from '../src/game.js';
 import { beginnerTask } from '../src/tutorial.js';
 import { advanceDialogue } from '../src/hedge-dialogue.js';
 import { HEDGEHOG_VARIANTS } from '../src/config.js';
 import { OLD_MAP_OFFSET, terrainKind } from '../src/terrain.js';
 import { basketLimit, DEFAULT_STATS, EAST_ORCHARD, fruitCount, GARDEN_RATES, HOUSE, SHOP, shopPrice, SPRINKLER_LIMIT, sprinklerPrice, VARIETIES } from '../src/orchard.js';
-import { distance, findRoute, followRoute, renderPath } from '../src/routes.js';
+import { distance, findGardenRoute, findRoute, followRoute, renderPath } from '../src/routes.js';
+import { recordWork, workTotal } from '../src/worker-records.js';
 
 const near = { x: 2211.75, y: 1558.625 };
 const far = { x: 2600.25, y: 1353.375 };
 const nextBasket = { x: 2362.5, y: 1637.1 };
+
+test('simulation snapshots preserve older worker statistics while new work is recorded', () => {
+  let state = act({...newGame(31),apples:500},'unlock');
+  state.time = 15_000;
+  recordWork(state,state.workers[0],'picked',5);
+  state.time = 30_000;
+  recordWork(state,state.workers[0],'picked',7);
+  const saved = structuredClone(state);
+  let next = advance(state,100);
+  recordWork(next,next.workers[0],'picked',4);
+  next = advance(next,15_000);
+  recordWork(next,next.workers[0],'picked',8);
+  assert.deepEqual(state,saved);
+  assert.equal(workTotal(next.workers[0],'picked',next.time,0),24);
+  assert.deepEqual(next.workers[0].records.recent.map(bucket => bucket.values.picked),[5,11,8]);
+  assert.deepEqual(importGame(JSON.stringify(next)).workers[0].records,next.workers[0].records);
+});
+
+test('cached walking routes are recalculated when a fence moves', () => {
+  const plot = {...plotBounds(newGame(1))};
+  const from = {x:plot.x-20,y:plot.y+30};
+  const to = {x:plot.x+25,y:plot.y+30};
+  const direct = findRoute(from,to);
+  const fenced = findGardenRoute(from,to,[],[plot]);
+  assert.ok(fenced.cost > direct.cost);
+  assert.deepEqual(findGardenRoute(from,to,[],[plot]),fenced);
+  plot.x += 1000;
+  assert.deepEqual(findGardenRoute(from,to,[],[plot]),direct);
+});
 
 test('the render path preserves turns within one movement tick without modifying saves', () => {
   const actor = {x:0,y:0};

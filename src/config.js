@@ -301,6 +301,22 @@ export const UPGRADES = {
   coursePrep: { name:'Подготовка к курсу',desc:'Курс занимает меньше времени.',cost:360,icon:'arrowUp',requires:'toolRoll',gate:'training' },
   fieldObservations: { name:'Полевые наблюдения',desc:'Ускоряет работу ёжика в лаборатории.',cost:495,icon:'flask',requires:'coursePrep',gate:'fieldLab' },
   freightReputation: { name:'Репутация поставщика',desc:'Контракты приносят больше монет.',cost:410,icon:'coin',requires:'gravelShoulder',gate:'production' },
+  canopyCare: {name:'Уход за кронами',desc:'Все плодовые деревья созревают на 15% быстрее по времени.',cost:465,icon:'tree',requires:'orchardStewards',gate:'strongRootstock'},
+  irrigationRows: {name:'Капельные линии',desc:'Все политые полевые культуры созревают на 15% быстрее по времени.',cost:395,icon:'water',requires:'rowMarkers',gate:'greenhouseModern'},
+  yardExtension: {name:'Двойные стеллажи',desc:'Каждый сборочный двор хранит ещё одну полную корзину.',cost:460,icon:'basket',requires:'reinforcedPallets',gate:'loadingYard'},
+  freightBags: {name:'Грузовые ранцы',desc:'Грузчики и пешие курьеры несут ещё 12 товаров за рейс.',cost:420,icon:'crate',requires:'houseDispatch',gate:'freight'},
+  efficientEngines: {name:'Экономичный двигатель',desc:'Тракторы расходуют на 25% меньше топлива в пути.',cost:645,icon:'fuel',requires:'freightHub',gate:'factoryEfficiency'},
+  assemblyCalibration: {name:'Точная калибровка',desc:'Все мастерские, мельницы и фабрики готовят на 18% быстрее.',cost:560,icon:'work',requires:'furnaceCrew',gate:'factoryEfficiency'},
+  robotEfficientCells: {name:'Энергоэффективные ячейки',desc:'Роботы расходуют на 20% меньше заряда в пути и на работе.',cost:615,icon:'speed',requires:'fleetDispatch',gate:'robotPlanning'},
+  robotCargoRacks: {name:'Модульный захват',desc:'Роботы перевозят ещё 20 товаров или одну дополнительную корзину за рейс.',cost:740,icon:'crate',requires:'robotEfficientCells',gate:'robotNetwork'},
+  robotChargeCoils: {name:'Импульсная зарядка',desc:'Роботы восстанавливают заряд на 35% быстрее.',cost:670,icon:'fuel',requires:'robotEfficientCells',gate:'robotNetwork'},
+  networkLearning: {name:'Адаптивная модель',desc:'Новые наблюдения сети имеют на 25% больший вес, до предельной точности.',cost:850,icon:'flask',requires:'sharedLog',gate:'estateModel'},
+};
+
+export const LATE_UPGRADE_BALANCE = {
+  canopyTime:.85, fieldTime:.85, yardSlots:1, freightCargo:12, tractorFuelFactor:.75,
+  craftSpeed:1.18, robotDrain:.8, robotCargo:20, robotBaskets:1,
+  robotChargeRate:1.35, robotLearning:1.25,
 };
 
 export const COMMON_HEDGEHOG_NAMES = ['Клён', 'Шишка', 'Мята', 'Плюш', 'Тиша', 'Иголка', 'Рыжик', 'Орешек', 'Слива', 'Крош', 'Крапинка', 'Зёрнышко', 'Брусника', 'Веточка', 'Мох', 'Осока', 'Туман', 'Печенька', 'Папоротник', 'Жёлудь', 'Морошка', 'Хвостик',
@@ -926,6 +942,7 @@ export const PROJECTS = {
   robotics: ['Роботы-помощники','industry',5,['freight','metering','rootPreserves'],34,14_000,{copperWire:20,bushings:16,terminals:20},'Открывает дата-центр и мятных роботов. Они сами берутся за рейсы и запоминают маршруты.'],
   robotPlanning: ['Прогноз производства','industry',5,['robotics','factoryEfficiency'],42,23_000,{copperWire:32,terminals:25,tubes:18},'Красные роботы предсказывают нехватку материалов и помогают свободным мастерским.'],
   robotNetwork: ['Интеллект хозяйства','shared',6,['robotPlanning','controls'],55,39_000,{copperWire:48,terminals:35,tubes:32,bushings:24},'Синие роботы учитывают связи между станциями и берут на себя больше видов работы.'],
+  estateModel: ['Модель хозяйства','shared',6,['robotNetwork'],66,48_000,{copperWire:54,terminals:48,tubes:45,bushings:30},'Дата-центр моделирует разные назначения ёжиков и сравнивает запасы, работу станций и доход.'],
 };
 
 export const RESEARCH_BUILDINGS = {
@@ -1010,12 +1027,20 @@ export const ROBOTICS = {
   assistedBatchFactor:.7, inCabDrain:.15,
   buildCoins:6800, buildGrowth:1.28, materials:{copperWire:12,bushings:8,terminals:4},
   capacity:[0,34,52,80], baskets:[0,1,2,3], pickupMs:[0,750,500,330], speed:[0,135,170,200],
-  battery:100, newCharge:82, waterTank:5, harvestCargo:12, dockCoins:8900, dockParts:20, travelDrain:1.1, workDrain:.8, safeCharge:12, fullEnough:93, chargeRate:9,
+  battery:100, newCharge:82, waterTank:5, harvestCargo:12, forageCargo:24, tractorFuelTarget:12, tractorFuelBelow:4,
+  names:['Кси','Тета','Бета','Гамма','Лямбда','Эпсилон','Альфа','Дельта','Сигма','Омега','Пи','Ро','Тау','Фи','Пси','Иота','Мю','Ню','Каппа','Дзета','Эта','Омикрон','Ипсилон','Хи','Интеграл','Вектор','Спектр','Фрактал','Синус','Косинус','Ньютон','Эйлер'],
+  dockCoins:8900, dockParts:20, travelDrain:1.1, workDrain:.8, safeCharge:12, fullEnough:93, chargeRate:9, rescueSpeed:48,
   minPower:.25, intakeReach:165, pumpReach:240, perCenter:4, learningPerCenter:.5, learningAlpha:.25,
   planningMs:1250, idleRetryMs:3600, reservationMs:35_000, mineWorkMs:12_000, repairMs:8000, serviceMs:2200, labShiftMs:20_000, labRate:.85,
   followupWindowMs:25_000, forecastHorizonMs:120_000,
   memoryLimit:120, historyLimit:240, recentMs:360_000, routeCandidates:12,
   demandTrendMs:10_000, backlogWeight:2, failureDelayMs:25_000,
+};
+
+export const ESTATE_MODEL = {
+  stepMs:1000, validationStepMs:100, sampleMs:6000, trialMs:90_000, confirmationMs:180_000,
+  forecastMs:360_000, planLifetimeMs:600_000,
+  minTrials:9, maxTrials:14, finalists:6, deepFinalists:3, reserveBatches:2, minimumGain:.5,
 };
 
 export const RETIRE_WINDOW = 15 * 60 * 1000;
@@ -1142,7 +1167,7 @@ export const PLOT_RETROFITS = {
   rowMargin:32, rowStep:54, rowSnap:24, basketGap:54, sprinklerGap:37,
   rootstock:{coins:8300,goods:{flour:220,bushings:12},regrow:.72},
   rows:{coins:9400,changeCoins:2100,goods:{bushings:20},},
-  yard:{coins:7800,goods:{copperWire:20,bushings:16},upgradeCoins:5900,upgradeParts:22,transferMs:1900},
+  yard:{coins:7800,goods:{copperWire:20,bushings:16},upgradeCoins:5900,upgradeParts:22,transferMs:150},
   nurseryCoins:430,nurseryProvisions:3, glassBoost:1.32,
   tower:{radius:375,pumpReach:420,cap:35,largeCap:80,cycle:3,fillPerCycle:6,plantGraceMs:45_000,upgradeCoins:9500},
 };

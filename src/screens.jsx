@@ -7,22 +7,31 @@ import { confine, zoomRange } from './camera.js';
 import { PanoramaControls, usePanorama } from './panorama.jsx';
 
 const number = new Intl.NumberFormat('ru-RU');
-const graphWidth = 1660;
-const graph = { root: {x:830,y:90,branch:'center'} };
+const graph = { root: {x:0,y:90,branch:'center'} };
 const roots = { plot1:'garden', pace:'work', group1:'group', flower:'flower' };
-const columns = { garden:[40,535], work:[590,1110], group:[1140,1400], flower:[1430,1630] };
 const depths = new Map();
+const bands = new Map();
 for (const [key, upgrade] of Object.entries(UPGRADES)) {
   const parent = upgrade.requires;
   const branch = roots[key] ?? graph[parent].branch;
   const depth = (depths.get(parent) ?? 0) + 1;
   depths.set(key,depth);
-  const [min,max] = columns[branch];
-  const band = Object.keys(graph).filter(id => graph[id].branch === branch && depths.get(id) === depth);
-  graph[key] = {x:(min + max) / 2,y:90 + depth * 100,branch};
-  const row = [...band,key];
-  row.forEach((id,index) => { graph[id].x = min + (max-min) * (index+1)/(row.length+1); });
+  const band = `${branch}:${depth}`;
+  if(!bands.has(band))bands.set(band,[]);
+  bands.get(band).push(key);
+  graph[key] = {x:0,y:90 + depth * 100,branch};
 }
+// Reserve actual space for every node as the tree expands. Narrow late
+// rows previously overlapped diamonds and made precise touch selection hard.
+let left=40;
+for (const [branch,minimum] of Object.entries({garden:495,work:520,group:260,flower:200})) {
+  const rows=[...bands.entries()].filter(([key])=>key.startsWith(branch+':')).map(([,row])=>row);
+  const width=Math.max(minimum,...rows.map(row=>(row.length+1)*88));
+  for(const row of rows)row.forEach((id,index)=>{graph[id].x=left+width*(index+1)/(row.length+1);});
+  left+=width+40;
+}
+const graphWidth=left;
+graph.root.x=graphWidth/2;
 const graphHeight = Math.max(1280,...Object.values(graph).map(node => node.y + 95));
 const graphBounds = { width: graphWidth, height: graphHeight };
 const branches = { garden: 'Сад', work: 'Работа', group: 'Кучка', flower: 'Цветы' };

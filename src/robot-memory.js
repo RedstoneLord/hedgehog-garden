@@ -1,4 +1,4 @@
-import { ROBOTICS } from './config.js';
+import { ROBOTICS, LATE_UPGRADE_BALANCE } from './config.js';
 
 export function newRobotNetwork() {
   return { units:[], routes:{}, operations:{}, stations:{}, demand:{}, logs:[], failures:{}, totals:{ deliveries:0, units:0, relief:0 } };
@@ -15,8 +15,10 @@ export function workerOnDuty(worker) {
     && !worker.pairing && !worker.stayAt && !worker.retirePending && !worker.pendingAssignment;
 }
 
-export function blendObservation(previous, sample, online) {
-  const weight = Math.min(.8, ROBOTICS.learningAlpha * (1 + Math.max(0,online - 1) * ROBOTICS.learningPerCenter));
+export const learningWeight = (online,upgrades=[]) => Math.min(.8, ROBOTICS.learningAlpha * (1 + Math.max(0,online - 1) * ROBOTICS.learningPerCenter)
+  * (upgrades.includes('networkLearning') ? LATE_UPGRADE_BALANCE.robotLearning : 1));
+export function blendObservation(previous, sample, online,upgrades) {
+  const weight = learningWeight(online,upgrades);
   return previous == null ? sample : previous + (sample - previous) * weight;
 }
 
@@ -35,7 +37,7 @@ export function observeWorkshopBatch(state, shop, recipe, use) {
   const match = previous?.recipe === recipe ? previous : null;
   const gap = match && state.time - match.last;
   const cadence = gap > 0
-    ? blendObservation(match.cadence, gap, network.online)
+    ? blendObservation(match.cadence, gap, network.online,state.upgrades)
     : null;
   rememberRobotObservation(network.stations,shop.id,{
     recipe, last:state.time, samples:(match?.samples ?? 0) + 1, cadence, use,
@@ -47,7 +49,7 @@ export function observeOperation(state,key,ms,meta) {
   if (!network?.online) return;
   const previous = network.operations[key];
   rememberRobotObservation(network.operations,key,{
-    ms:blendObservation(previous?.ms,ms,network.online),
+    ms:blendObservation(previous?.ms,ms,network.online,state.upgrades),
     samples:(previous?.samples ?? 0)+1,last:state.time,...meta,
   });
 }

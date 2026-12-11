@@ -126,9 +126,15 @@ test('a powered yard frees the work basket after its transfer delay and stops wh
   orchard.yard = 1;
   const capacity = basketLimit(orchard);
   assert.equal(stageFruit(orchard,'red',capacity,state.time),capacity);
+  // An in-flight transfer from an older save still has the old deadline.
+  orchard.yardReadyAt = state.time + 1900;
   updateLoadingYards(state,() => true);
   assert.equal(spaceForFruit(orchard),0);
-  state.time += PLOT_RETROFITS.yard.transferMs;
+  assert.equal(orchard.yardReadyAt,state.time + PLOT_RETROFITS.yard.transferMs);
+  state.time += 149;
+  updateLoadingYards(state,() => true);
+  assert.equal(spaceForFruit(orchard),0);
+  state.time++;
   updateLoadingYards(state,() => true);
   assert.equal(orchard.yardTransfers,1);
   assert.equal(spaceForFruit(orchard),capacity);

@@ -6,11 +6,13 @@ import { VARIETIES } from './orchard.js';
 import { Glyph, HedgeSprite } from './art.jsx';
 import { GameSelect } from './game-select.jsx';
 import { GOODS, RECIPES, industryStationName, stockCount, storageLabel } from './industry.js';
-import { stationLabel } from './research.js';
+import { hasResearch, stationLabel } from './research.js';
 import { ResearchStationArt } from './research-art.jsx';
+import { EstatePlanPanel } from './estate-plan-panel.jsx';
+import { learningWeight } from './robot-memory.js';
 import {
   centerStatus, learnedRoutes, robotBuildProblem, robotCenters, robotGeneration, robotLimit, robotMaterials, robotModels,
-  robotPoint, robotPrice, workshopForecast,
+  robotPoint, robotPrice, workshopForecast, robotName,
 } from './robotics.js';
 import './robot.css';
 
@@ -20,10 +22,10 @@ const tabs = [
   ['memory','Память'],
   ['log','Журнал'],
 ];
-const motion = {idle:'Ожидает работу',offline:'Сеть недоступна',charging:'Зарядка',approach:'Идёт к станции',
+const motion = {idle:'Ожидает работу',offline:'Сеть недоступна',charging:'Зарядка',recovering:'Возвращается на аварийном резерве',approach:'Идёт к станции',
   loading:'Загружает груз',working:'Работает',hauling:'Везёт груз'};
 const condition = {online:'В сети',water:'Нет охлаждения',power:'Нет питания'};
-const activity = {freight:'Доставка',craft:'Партия',mine:'Добыча угля',water:'Полив',serve:'Продажа',repair:'Ремонт',research:'Исследование',loading:'Погрузка',harvest:'Сбор урожая',drive:'Рейс на тракторе'};
+const activity = {freight:'Доставка',craft:'Партия',mine:'Добыча угля',water:'Полив',serve:'Продажа',repair:'Ремонт',research:'Исследование',loading:'Погрузка',harvest:'Сбор урожая',drive:'Рейс на тракторе',forage:'Сбор диких ягод',digClay:'Добыча глины',scout:'Поиск цветов'};
 const eventNames = {decision:'Выбор задачи',loaded:'Груз забран',delivered:'Груз доставлен',worked:'Работа завершена',
   cancel:'Задача снята',recover:'Возврат груза',charge:'Зарядка',network:'Состояние сети',build:'Робот собран',learned:'Новый замер'};
 const pretty = number => Math.floor(number).toLocaleString('ru-RU');
@@ -32,11 +34,14 @@ const seconds = ms => Math.ceil(Math.max(0,ms) / 1000);
 const duration = ms => seconds(ms) < 60 ? `${seconds(ms)} с` : `${Math.floor(seconds(ms) / 60)} мин ${seconds(ms) % 60} с`;
 const clock = ms => [Math.floor(ms / 3600000),Math.floor(ms / 60000) % 60,Math.floor(ms / 1000) % 60]
   .map(part => String(part).padStart(2,'0')).join(':');
-export const robotName = robot => `Робот №${robot.number}`;
+export {robotName};
 export const robotLook = (robot,generation) => ({ robotModel:generation, skin:0, quills:0,
   left:robot.left, robotLight:robot.status !== 'offline', robotState:robot.status, robotLow:robot.battery < ROBOTICS.safeCharge * 2 });
 
 function label(state,id) {
+  if (id==='clay-bank') return 'Берег реки';
+  if (id?.startsWith('wild:')) return 'Дикий куст';
+  if (id?.startsWith('flower:')) return 'Цветок бодрости';
   const site = robotPoint(state,id);
   if (!site) return 'Бывшая станция';
   if (id === 'house' || ['house','warehouse'].includes(site.kind)) return storageLabel(site);
@@ -236,10 +241,9 @@ export function RobotScreen({state,dispatch,initialSite,onClose,onFocus}) {
         <span><strong>{pretty(totals?.deliveries ?? 0)}</strong><small>Рейсов</small></span>
         <span><strong>{pretty(totals?.jobs ?? 0)}</strong><small>Работ на станциях</small></span>
       </div>
-      <p className="robot-caption">Общая память обновляется по новым замерам. Вес нового наблюдения: {Math.round(Math.min(.8,
-        ROBOTICS.learningAlpha*(1 + Math.max(0,online-1)*ROBOTICS.learningPerCenter))*100)}%</p>
+      <p className="robot-caption">Общая память обновляется по новым замерам. Вес нового наблюдения: {Math.round(learningWeight(online,state.upgrades)*100)}%</p>
       <nav className="robot-tabs"  aria-label="Разделы сети роботов">
-        {tabs.map(([id,text]) => <button key={id} type="button" className="pixel-button" aria-pressed={tab === id}
+        {[...tabs,...(hasResearch(state,'estateModel') ? [['plan','Назначения']] : [])].map(([id,text]) => <button key={id} type="button" className="pixel-button" aria-pressed={tab === id}
           onClick={() => setTab(id)}>{text}</button>)}
       </nav>
       {tab === 'fleet' && <Fleet state={state} units={units} generation={generation} centers={centers}
@@ -247,6 +251,7 @@ export function RobotScreen({state,dispatch,initialSite,onClose,onFocus}) {
       {tab === 'forecast' && <Forecast state={state} generation={generation} onFocus={onFocus}/>}
       {tab === 'memory' && <Memory state={state} onFocus={onFocus}/>}
       {tab === 'log' && <Log state={state} units={units} initialSite={initialSite} onFocus={onFocus}/>}
+      {tab === 'plan' && <EstatePlanPanel state={state} dispatch={dispatch}/>}
     </div>
   </dialog>;
 }

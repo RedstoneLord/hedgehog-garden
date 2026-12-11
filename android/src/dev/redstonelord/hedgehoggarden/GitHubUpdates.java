@@ -1,6 +1,8 @@
 package dev.redstonelord.hedgehoggarden;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -9,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.net.Uri;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -35,7 +38,8 @@ final class GitHubUpdates {
     private static final int MAX_APK = 50 * 1024 * 1024;
     private static final int MAX_RELEASE = 2 * 1024 * 1024;
     private static final long CHECK_INTERVAL = 15 * 60 * 1000L;
-    private static final long RETRY_INTERVAL = 2 * 60 * 1000L;
+    private static final long RETRY_INTERVAL = UpdateDiagnostics.RETRY_INTERVAL;
+    private static final String RELEASE_PAGE = "https://github.com/" + REPO + "/releases/latest";
     private static final Pattern RELEASE_TAG = Pattern.compile("v?(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})(?:\\.([1-9][0-9]?))?");
     private static final long LAST_LEGACY_ANDROID_CODE = 5002;
     private static final Pattern SHA256 = Pattern.compile("sha256:[0-9a-f]{64}");
@@ -46,11 +50,15 @@ final class GitHubUpdates {
     private final Runnable poll = () -> check(false);
     private long nextCheck;
     private long nextPrompt;
+    private long blockedUntil;
+    private String blockedMessage;
     private boolean resumed;
     private boolean checking;
+    private boolean downloading;
     private boolean reportResult;
     private Release ready;
     private AlertDialog prompt;
+    private AlertDialog failureDialog;
 
     GitHubUpdates(GardenActivity activity) {
         this.activity = activity;
@@ -126,15 +134,21 @@ final class GitHubUpdates {
     }
 
     void checkNow() {
-        activity.message("Проверяем обновления…");
         check(true);
     }
 
     private void check(boolean manual) {
         if (!resumed || executor.isShutdown()) return;
-        reportResult |= manual;
-        if (checking) return;
         long now = SystemClock.elapsedRealtime();
+        if (!checking && now < blockedUntil) {
+            if (ready != null && (manual || nextPrompt <= now)) showPrompt();
+            else if (manual) showFailure(blockedMessage, blockedUntil - now);
+            schedule();
+            return;
+        }
+        reportResult |= manual;
+        if (manual) activity.message(downloading ? "Скачиваем обновление…" : "Проверяем обновления…");
+        if (checking) return;
         if (!manual && nextCheck > now) {
             if (ready != null && nextPrompt <= now) showPrompt();
             schedule();
@@ -144,39 +158,78 @@ final class GitHubUpdates {
         checking = true;
         executor.execute(() -> {
             Release downloaded = null;
-            boolean failed = false;
+            String failure = null;
+            long backoff = 0;
+            UpdateDiagnostics.Stage stage = UpdateDiagnostics.Stage.CHECK;
             try {
-                downloaded = downloadNewer();
+                Release release = findNewer();
+                if (release != null) {
+                    stage = UpdateDiagnostics.Stage.DOWNLOAD;
+                    main.post(() -> {
+                        if (executor.isShutdown()) return;
+                        downloading = true;
+                        if (resumed && reportResult) activity.message("Найдена версия " + release.version + ". Скачиваем и проверяем…");
+                    });
+                    prepareDownload(release);
+                }
+                downloaded = release;
             } catch (Exception error) {
-                failed = true;
+                failure = UpdateDiagnostics.message(stage, error);
+                backoff = UpdateDiagnostics.backoff(error);
                 Log.w(TAG, "GitHub update check failed", error);
             }
             Release release = downloaded;
-            boolean retry = failed;
+            String reason = failure;
+            long retryDelay = backoff;
             main.post(() -> {
                 checking = false;
+                downloading = false;
                 if (executor.isShutdown()) return;
                 long finished = SystemClock.elapsedRealtime();
-                nextCheck = finished + (retry ? RETRY_INTERVAL : CHECK_INTERVAL);
+                blockedUntil = retryDelay > 0 ? finished + Math.min(retryDelay, 7 * 24 * 60 * 60 * 1000L) : 0;
+                blockedMessage = retryDelay > 0 ? reason : null;
+                nextCheck = Math.max(blockedUntil, finished + (reason != null ? RETRY_INTERVAL : CHECK_INTERVAL));
                 boolean showResult = reportResult;
                 reportResult = false;
                 if (release != null && (ready == null || release.code != ready.code)) {
                     nextPrompt = 0;
                     if (prompt != null) prompt.dismiss();
                 }
-                if (!retry) ready = release;
+                if (reason == null) ready = release;
                 if (resumed) {
                     if (ready != null && (showResult || nextPrompt <= finished)) showPrompt();
-                    else if (showResult) activity.message(retry ? "Не удалось проверить обновления. Попробуй ещё раз."
-                        : "Установлена последняя версия.");
+                    else if (showResult && reason != null) showFailure(reason, Math.max(0, blockedUntil - finished));
+                    else if (showResult) activity.message("Установлена последняя версия.");
                 }
                 schedule();
             });
         });
     }
 
+    private void showFailure(String reason, long waitMillis) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (failureDialog != null && failureDialog.isShowing()) failureDialog.dismiss();
+        String message = reason;
+        if (waitMillis > 0) {
+            message += "\n\nПовторная проверка будет доступна через " + ((waitMillis + 59_999) / 60_000) + " мин.";
+        }
+        failureDialog = new AlertDialog.Builder(activity)
+            .setTitle("Обновление")
+            .setMessage(message + "\n\nМожно скачать APK в браузере и установить поверх текущей версии, не удаляя игру.")
+            .setPositiveButton("Открыть GitHub", (dialog, button) -> activity.flushSave(() -> {
+                try {
+                    activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE)));
+                } catch (ActivityNotFoundException | SecurityException error) {
+                    activity.message("Не удалось открыть браузер.");
+                }
+            }))
+            .setNegativeButton("Закрыть", null)
+            .show();
+    }
+
     private void showPrompt() {
         if (activity.isFinishing() || activity.isDestroyed() || prompt != null && prompt.isShowing()) return;
+        if (failureDialog != null && failureDialog.isShowing()) failureDialog.dismiss();
         Release release = ready;
         prompt = new AlertDialog.Builder(activity)
             .setTitle("Обновление " + release.version)
@@ -207,10 +260,11 @@ final class GitHubUpdates {
     void close() {
         pause();
         if (prompt != null) prompt.dismiss();
+        if (failureDialog != null) failureDialog.dismiss();
         executor.shutdownNow();
     }
 
-    private Release downloadNewer() throws Exception {
+    private Release findNewer() throws Exception {
         long installed = versionCode(installedPackage());
         URL url = new URL("https://api.github.com/repos/" + REPO + "/releases?per_page=20");
         HttpURLConnection request = connection(url);
@@ -219,7 +273,7 @@ final class GitHubUpdates {
         Release release;
         try {
             int status = request.getResponseCode();
-            if (status != 200) throw new IOException("GitHub Releases returned HTTP " + status);
+            if (status != 200) throw httpFailure(request, status);
             ByteArrayOutputStream json = new ByteArrayOutputStream();
             try (InputStream input = request.getInputStream()) {
                 copy(input, json, MAX_RELEASE);
@@ -228,16 +282,29 @@ final class GitHubUpdates {
         } finally {
             request.disconnect();
         }
-        if (release == null || isVerified(release) && matchesDigest(updateFile(), release.digest)) return release;
+        return release;
+    }
+
+    private void prepareDownload(Release release) throws Exception {
+        if (isVerified(release) && matchesDigest(updateFile(), release.digest)) return;
         File temporary = File.createTempFile("update-", ".apk", activity.getCacheDir());
         try {
             download(release, temporary);
-            if (!matchesInstalledApp(temporary, release)) throw new IOException("Update package or certificate mismatch");
-            Files.move(temporary.toPath(), updateFile().toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                if (!matchesInstalledApp(temporary, release)) {
+                    throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.VERIFY,
+                        "Пакет, версия или подпись APK не совпадает с установленной игрой. Установка заблокирована.");
+                }
+                Files.move(temporary.toPath(), updateFile().toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (UpdateDiagnostics.Problem problem) {
+                throw problem;
+            } catch (Exception error) {
+                throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.VERIFY,
+                    "Не удалось проверить или сохранить APK. Освободи место на телефоне и попробуй ещё раз.", error);
+            }
         } finally {
             temporary.delete();
         }
-        return release;
     }
 
     private static void download(Release release, File file) throws Exception {
@@ -248,35 +315,35 @@ final class GitHubUpdates {
                 int status = request.getResponseCode();
                 if (status >= 300 && status < 400) {
                     String location = request.getHeaderField("Location");
-                    if (location == null) throw new IOException("Missing update download redirect");
+                    if (location == null) throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.DOWNLOAD, "GitHub не указал адрес файла.");
                     URL next = new URL(url, location);
                     String host = next.getHost();
                     if (!"https".equals(next.getProtocol()) || next.getUserInfo() != null || next.getPort() != -1
                         || !("release-assets.githubusercontent.com".equals(host) || "objects.githubusercontent.com".equals(host)
                             || "github.com".equals(host) && next.getPath().equals(release.assetUrl.getPath()))) {
-                        throw new IOException("Unexpected update download redirect");
+                        throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.DOWNLOAD, "GitHub перенаправил на неизвестный сервер. Загрузка заблокирована.");
                     }
                     url = next;
                     continue;
                 }
-                if (status != 200) throw new IOException("APK download returned HTTP " + status);
+                if (status != 200) throw httpFailure(request, status);
                 MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
                 int bytes;
                 try (InputStream input = request.getInputStream();
                      OutputStream output = new DigestOutputStream(new FileOutputStream(file), sha256)) {
                     bytes = copy(input, output, release.size);
                 }
-                if (bytes != release.size) throw new IOException("Incomplete APK");
+                if (bytes != release.size) throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.DOWNLOAD, "Файл скачан не полностью.");
                 byte[] hash = sha256.digest();
                 if (!release.digest.isEmpty() && !release.digest.equals("sha256:" + hex(hash))) {
-                    throw new IOException("APK download checksum mismatch");
+                    throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.VERIFY, "Контрольная сумма APK не совпала. Файл не будет установлен.");
                 }
                 return;
             } finally {
                 request.disconnect();
             }
         }
-        throw new IOException("Too many update redirects");
+        throw new UpdateDiagnostics.Problem(UpdateDiagnostics.Stage.DOWNLOAD, "Слишком много перенаправлений при загрузке APK.");
     }
 
     private static boolean matchesDigest(File file, String expected) throws Exception {
@@ -294,10 +361,15 @@ final class GitHubUpdates {
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setUseCaches(false);
-        connection.setConnectTimeout(9000);
-        connection.setReadTimeout(15000);
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(45000);
         connection.setRequestProperty("User-Agent", "HedgehogGarden-Android");
         return connection;
+    }
+
+    private static UpdateDiagnostics.HttpFailure httpFailure(HttpURLConnection request, int status) {
+        return new UpdateDiagnostics.HttpFailure(status, request.getHeaderField("Retry-After"),
+            request.getHeaderField("X-RateLimit-Remaining"), request.getHeaderField("X-RateLimit-Reset"), System.currentTimeMillis());
     }
 
     private static int copy(InputStream input, OutputStream output, int limit) throws IOException {

@@ -49,6 +49,16 @@
 .robot-log time { font-size: .9em; font-variant-numeric: tabular-nums; }
 .robot-log-details { color: var(--robot-muted); margin-top: 4px; }
 .robot-empty { padding: 18px; border: 1px solid var(--robot-line); }
+.robot-planner { display: grid; gap: 12px; }
+.robot-planner details { margin-top: 12px; }
+.robot-planner summary { color: var(--robot-cyan); cursor: pointer; }
+.robot-plan-table { width: 100%; border-collapse: collapse; margin-block: 10px; font-size: .9em; }
+.robot-plan-table th, .robot-plan-table td { border-bottom: 1px solid var(--robot-line); padding: 7px 5px; text-align: left; }
+.robot-plan-table td { font-variant-numeric: tabular-nums; }
+.robot-plan-table td small { display: block; }
+.robot-plan-progress { display: grid; gap: 5px; margin-top: 10px; color: var(--robot-muted); }
+.robot-plan-progress progress { width: min(100%,360px); accent-color: var(--robot-cyan); }
+.robot-plan-gain { color: var(--robot-cyan); font-weight: bold; }
 .robot-map-item .hedge-sprite { width: 39px; height: 30px; }
 @media (max-width: 620px) {
   .robot-summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }

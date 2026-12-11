@@ -1,5 +1,5 @@
 import { Glyph } from './art.jsx';
-import { GOODS, PLOT_RETROFITS, VARIETIES } from './config.js';
+import { GOODS, PLOT_RETROFITS, VARIETIES, LATE_UPGRADE_BALANCE } from './config.js';
 import { plotBounds } from './game.js';
 import { stockCount } from './industry.js';
 import { isBerryOrchard } from './orchard.js';
@@ -31,8 +31,8 @@ export function PlotRetrofits({state,orchard,dispatch,preview,setPreview,startSw
       return <section className="shop-project" key={key}>
         <div className="project-label"><Glyph name={options.icon}/> {options.name}</div>
         {key === 'rootstock' && <p>Созревание яблок на 28% быстрее.</p>}
-        {key === 'yard' && <p>{built ? `В ожидании: ${orchard.ready.length} · Переложено: ${orchard.yardTransfers ?? 0}`
-          : 'Питание освобождает рабочую корзину примерно за 2 секунды, пока свободны места на стойке.'}</p>}
+        {key === 'yard' && <p>{built ? `Стойка: ${orchard.readyStaged ?? 0}/${orchard.yard+Number(state.upgrades.includes('reinforcedPallets'))+(state.upgrades.includes('yardExtension')?LATE_UPGRADE_BALANCE.yardSlots:0)} · В ожидании: ${orchard.ready.length} · Переложено: ${orchard.yardTransfers ?? 0}`
+          : 'С питанием двор почти сразу освобождает рабочую корзину, пока на стойке есть место.'}</p>}
         {key === 'rows' && !current && <button type="button" className="pixel-button mini" onClick={() => setPreview({id:orchard.id,layout})}>Показать схему</button>}
         {key === 'rows' && current && <><p>{plan.plants.length}/{plan.slots.length} мест. {plan.placements ? 'Все растения сохранятся.' : 'Мест для всех растений недостаточно.'}</p>
           <div className="industry-buttons">

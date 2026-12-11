@@ -1,5 +1,5 @@
 import { perkEffect } from './perks.js';
-import { PLOT_RETROFITS as rules } from './config.js';
+import { PLOT_RETROFITS as rules, LATE_UPGRADE_BALANCE } from './config.js';
 import { adjustStock, stockCount } from './industry.js';
 import { isBerryOrchard, orchardById, packBasket, basketLimit, fruitCount } from './orchard.js';
 import { hasResearch } from './research.js';
@@ -126,10 +126,11 @@ export const retrofitActions = {
 export function updateLoadingYards(state, powered) {
   for (const orchard of state.orchards) {
     if (!orchard.yard) continue;
-    const stage = orchard.yard + Number(state.upgrades.includes('reinforcedPallets'));
+    const stage = orchard.yard + Number(state.upgrades.includes('reinforcedPallets')) + (state.upgrades.includes('yardExtension') ? LATE_UPGRADE_BALANCE.yardSlots : 0);
     orchard.readyStaged = Math.min(orchard.readyStaged ?? 0,orchard.ready.length);
     if (powered(state,orchard.basket,orchard) && orchard.ready.length > orchard.readyStaged && orchard.readyStaged < stage) {
-      orchard.yardReadyAt ??= state.time + rules.yard.transferMs;
+      const readyAt = state.time + rules.yard.transferMs;
+      orchard.yardReadyAt = Math.min(orchard.yardReadyAt ?? readyAt, readyAt);
       if (state.time >= orchard.yardReadyAt) {
         orchard.readyStaged++;
         orchard.yardTransfers = (orchard.yardTransfers ?? 0) + 1;

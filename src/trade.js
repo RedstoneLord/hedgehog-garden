@@ -1,4 +1,5 @@
-import { ESTATE_MODERN, PLOT_RETROFITS, PRODUCED_GOODS } from './config.js';
+import {trackForecast} from './forecast-telemetry.js';
+import { ESTATE_MODERN, PLOT_RETROFITS, PRODUCED_GOODS, LATE_UPGRADE_BALANCE } from './config.js';
 import { MINERAL_SUPPLY, LAND_PLACEMENT as landPlacement, MARKET_BALANCE as market, FARM_BALANCE as farmRules,
   UNIQUE_EFFECTS, STARTING_TRADE, EXPEDITION_SALES, WILD_BERRY_SITES as wildSites,
   ADDITIONAL_WILD_BERRY_SITES as additionalWildSites, LAND_FOOTPRINT as patchSize,
@@ -6,7 +7,7 @@ import { MINERAL_SUPPLY, LAND_PLACEMENT as landPlacement, MARKET_BALANCE as mark
   ORCHARD_LAND_GROWTH as landPriceGrowth, FARM_LAND_GROWTH as farmPriceGrowth, MOVE_FARM_PRICE,
   BERRY_OFFER_DELAY, FIRST_VISITOR_DELAY as firstVisitorDelay, VISITOR_INTERVALS as visitorIntervals,
   VISITOR_STRIDE as visitorStride, MARKET_UPGRADES, GLOBAL_UPGRADES } from './config.js';
-import { incomingStallGoods, shelfRoom, stallStockTarget } from './market-storage.js';
+import { incomingStallGoods, shelfRoom, stallStockTarget, stallCapacity } from './market-storage.js';
 export { stallCapacity } from './market-storage.js';
 import { productLine } from './market-dialogue.js';
 import { freightPerkBonus, perkEffect, uniqueWork, workerPerks } from './perks.js';
@@ -17,7 +18,7 @@ import { berryBounds, BERRY_ORCHARD, HOUSE, isBerryOrchard, isFieldCrop, isPurch
 import { distance, followRoute, routeTo } from './routes.js';
 import { regionAt, riverDistance, terrainKind, TRADE_ENTRANCES, TRADE_GATES, TRADE_ROADS, WORLD } from './terrain.js';
 
-import { adjustStock, freightReserve, GOODS, homeId, homeStock, homesFor, industryStations, loadingBayBonus, nearestHome, rememberProduction, stockCount } from './industry.js';
+import { adjustStock, freightReserve, freightIndex, GOODS, homeId, homeStock, homesFor, industryStations, loadingBayBonus, nearestHome, rememberProduction, stockCount } from './industry.js';
 import { demandScore, marketDemand, trafficLevel } from './siting.js';
 import { recordReceipt } from './resource-receipts.js';
 import { recordWork } from './worker-records.js';
@@ -328,20 +329,29 @@ export function advanceCustomers(state, seconds, random) {
 }
 
 const supplyHome = (state, stall, key) => nearestHome(state, stall, key, key === 'apples' ? stall.reserve : 0);
-function automaticDemand(state, stall, key, worker, forOrder = false) {
+function automaticDemand(state, stall, key, worker, forOrder = false, inbound=key=>incomingStallGoods(state,stall,key)) {
   const requested = frontCustomer(stall)?.order[key] ?? 0;
   const target = forOrder ? requested : stallStockTarget(state, stall, key, requested);
-  const left = target - (stall.stock[key] ?? 0) - incomingStallGoods(state, stall, key);
+  const current=stall.stock[key]??0;
+  if(target<=current)return 0;
+  const incoming=inbound(key);
+  const left = target - current - incoming;
   if (left <= 0) return 0;
   const home = supplyHome(state, stall, key);
   const inHouse = home ? homeStock(state,home,key) - Math.max(freightReserve(state,homeId(home)),key === 'apples' && !home.id ? stall.reserve : 0) : 0;
   const capacity = market.cargoBase + worker.stats.strength * market.cargoPerStrength + freightPerkBonus(worker) + globalUpgradeBonus(state, 'harnesses')
     + (state.upgrades.includes('tradeCrates') ? market.tradeCrates : 0) + (state.upgrades.includes('trailSatchels') ? market.trailSatchels : 0);
-  return Math.min(left, inHouse, capacity, shelfRoom(state, stall, key));
+  return Math.min(left, inHouse, capacity, Math.max(0,stallCapacity(stall)-current-incoming));
 }
 function restockItem(state, stall, worker, items, forOrder = false) {
-  return items.find(key => !state.jobs.some(job => job.kind === 'restock' && job.stallId === stall.id && job.key === key && !job.cargo)
-    && automaticDemand(state, stall, key, worker, forOrder) > 0);
+  const reserved=new Set(),cargo=new Map();
+  for(const job of state.jobs)if(job.kind==='restock'&&job.stallId===stall.id) {
+    if(!job.cargo)reserved.add(job.key);
+    else cargo.set(job.cargo.key,(cargo.get(job.cargo.key)??0)+job.cargo.amount);
+  }
+  let index;
+  const inbound=key=>(index??=freightIndex(state)).incoming(`stall:${stall.id}`,key)+(cargo.get(key)??0);
+  return items.find(key => !reserved.has(key) && automaticDemand(state, stall, key, worker, forOrder,inbound) > 0);
 }
 function completeSale(state, stall, customer, worker) {
   if (!vendorOrders(stall,worker).some(item => item.id === customer.id) || !customer.order.accepted || !canServe(stall,customer.order)) return false;
@@ -519,6 +529,7 @@ export function startCropGrowth(state, tree) {
   const duration = tree.variety === 'berry' ? (farm.rich ? farmRules.richBerryMs : farmRules.regularBerryMs) : VARIETIES[tree.variety].regrowth;
   const wetland = tree.variety === 'marshBerry' && hasResearch(state,'wetlandCrops') && riverDistance(tree) < farmRules.wetlandRadius;
   tree.readyAt = state.time + duration * (1 - globalUpgradeBonus(state, 'greenhouse'))
+    * (state.upgrades.includes('irrigationRows') ? LATE_UPGRADE_BALANCE.fieldTime : 1)
     * (state.upgrades.includes('farmWater') ? farmRules.waterUpgradeFactor : 1) * (farm?.glazed ? hasResearch(state,'greenhouseModern') ? 1 / PLOT_RETROFITS.glassBoost : farmRules.glassFactor : 1) * (wetland ? farmRules.wetlandFactor : 1);
 }
 export function waterByPerk(state) {
@@ -541,10 +552,11 @@ function waterPlants(state, target, amount) {
   for (const tree of dry) startCropGrowth(state, tree);
   return dry.length;
 }
-function wildHarvest(state, patch, amount = patch?.fruit ?? 0) {
+export function wildHarvest(state, patch, amount = patch?.fruit ?? 0) {
   if (!patch?.fruit || !amount) return 0;
   const taken = Math.min(amount, patch.fruit);
   patch.fruit -= taken;
+  trackForecast(state,'harvested',taken,'berries','wild');
   rememberProduction(state,'berries');
   if (!patch.fruit) patch.readyAt = state.time + farmRules.wildRegrowthMs;
   if (!state.trade.bonusSeed) {
@@ -558,15 +570,16 @@ function wildHarvest(state, patch, amount = patch?.fruit ?? 0) {
 let clayPoint;
 export const clayBank = () => clayPoint ??= waterSource(MINERAL_SUPPLY.clay.near);
 export const clayReady = state => Math.max(0, (state.trade.clayReadyAt ?? 0) - state.time);
-const canDigClay = state => hasResearch(state,MINERAL_SUPPLY.clay.project) && !clayReady(state) && !riverDry(state);
+export const canDigClay = state => hasResearch(state,MINERAL_SUPPLY.clay.project) && !clayReady(state) && !riverDry(state);
 
-function digClay(state) {
+export function digClay(state) {
   if (!canDigClay(state)) return 0;
   state.trade.clayReadyAt = state.time + MINERAL_SUPPLY.clay.cooldownMs;
+  trackForecast(state,'mined',MINERAL_SUPPLY.clay.amount,'clay','clay-bank');
   return MINERAL_SUPPLY.clay.amount;
 }
 
-function storeClay(state, amount, home) {
+export function storeClay(state, amount, home) {
   adjustStock(state,'clay',amount,home);
   rememberProduction(state,'clay');
 }

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Glyph } from './art.jsx';
 import { TrainingScene } from './training-art.jsx';
 
@@ -57,7 +58,7 @@ function WaterTower({active}) {
 const buildings = { tower:WaterTower, battery:Battery, statue:Statue, dataCenter:DataCenter, robotCharger:RobotCharger };
 const bitmaps = import.meta.glob('./research-sprites/*.{png,webp}', { eager:true, query:'?inline', import:'default' });
 
-export function ResearchStationArt({ kind, active = false, icon = false, pairing = false, student }) {
+export const ResearchStationArt = memo(function ResearchStationArt({ kind, active = false, icon = false, pairing = false, student }) {
   const className = icon ? 'project-sprite' : 'research-building-art';
   const sprite = bitmaps[`./research-sprites/${kind === 'fieldLab' ? 'lab' : kind === 'roadShelter' ? 'shelter' : kind}.png`];
   if (sprite) {
@@ -81,7 +82,7 @@ export function ResearchStationArt({ kind, active = false, icon = false, pairing
     {!icon && <path fill="#252e36" opacity=".32" d="M8 31h29v1h6v2h3v2h-6v2H10v-1H5v-2H2v-2h6z"/>}
     <Building active={active}/>
   </svg>;
-}
+});
 
 const projectIcons = {
   strongRootstock:['graft',1,'tree'], greenhouseModern:['seed',1,'plotWide'], plantingRows:['soil',1,'plus'],
@@ -90,7 +91,7 @@ const projectIcons = {
   mentoring:['hedge',1,'plus'], trainingSchedule:['trainer',0,'flowerClock'], masterSchool:['trainer',0,'arrowUp'],
   fieldLab:['fieldLab'], canteen:['bread',1,'heart'], roadsideShelter:['roadShelter'], exhibition:['flowers',0,'market'],
   estateFair:['square',0,'coin'], outageForecast:['flask',1,'check'], transferNetwork:['crate',1,'speed'],
-  robotics:['dataCenter'], robotPlanning:['robotCharger'], robotNetwork:['dataCenter',0,'speed'],
+  robotics:['dataCenter'], robotPlanning:['robotCharger'], robotNetwork:['dataCenter',0,'speed'], estateModel:['dataCenter',0,'group'],
   irrigation:['pump'], wideSpray:['water',1], orchardCare:['graft',1], fieldTrials:['wheat',1], electricity:['generator'],
   metering:['table',1], battery:['battery'], waterwheel:['wheel'], wind:['turbine'], bearings:['handling',1],
   factoryEfficiency:['work',1], retrofit:['speed',1], modular:['storage',1], freight:['fastBasket',1], labExpansion:['lab'],

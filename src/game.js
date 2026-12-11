@@ -1,7 +1,9 @@
+import {trackForecast,isForecast} from './forecast-telemetry.js';
+import { resetRenderPaths } from './routes.js';
 import { resolvedPlantPoint, retrofitActions, rowSlots, updateLoadingYards } from './plot-retrofits.js';
-import { ESTATE_MODERN, PLOT_RETROFITS } from './config.js';
+import { ESTATE_MODEL, ESTATE_MODERN, PLOT_RETROFITS, LATE_UPGRADE_BALANCE } from './config.js';
 import { advanceContracts, contractActions, validContracts } from './contracts.js';
-import { advanceRobotics, robotActions, validRobotics } from './robotics.js';
+import { advanceRobotics, centerStatus, robotActions, robotCenters, validRobotics } from './robotics.js';
 import { PERK_WEIGHT_TOTAL, ORCHARD_BALANCE as orchardBalance, RECRUITMENT, STARTING_RESOURCES,
   WORKER_BALANCE as workerBalance, XP_REWARDS, FLOWER_BALANCE, UNIQUE_EFFECTS, EXPEDITION_BALANCE,
   moveToNewMap, PLOTS, START_BASKET, BALANCE, ORIGINAL_UPGRADES as originalUpgrades, UPGRADES,
@@ -12,7 +14,7 @@ import { rollHedgehogVariant } from './hedgehog-look.js';
 import { workerSex } from './hedgehog-sex.js';
 import { advanceDevelopment, developmentActions, expireLodge, reservedHousing } from './development.js';
 import { advanceScientist, scientistActions, validScientist } from './commission.js';
-import { advanceResearch, decorationBonus, hasResearch, loungeNear, migrateResearch, poweredNear, researchActions, researchWorkplaces, validResearch } from './research.js';
+import { advanceResearch, decorationBonus, hasResearch, loungeNear, migrateResearch, poweredNear, researchActions, researchSites, researchWorkplaces, researchQuote, validResearch } from './research.js';
 import { movementPerks, perkEffect, rollPerk, uniqueWork, workerPerks } from './perks.js';
 export { PERKS } from './perks.js';
 import { FOREST_CLEARING, terrainKind, WORLD } from './terrain.js';
@@ -30,7 +32,7 @@ import { soilRate } from './siting.js';
 import { RECEIPT_DURATION, recordReceipt, restoreReceipts } from './resource-receipts.js';
 import { advanceExpeditions, expeditionActions, migrateExpeditions, riverDry, spendExpeditionSeed, validExploration } from './expeditions.js';
 import { decodeSave, validEstateStock } from './save-format.js';
-import { recordWork } from './worker-records.js';
+import { copyWorkerRecords, recordWork } from './worker-records.js';
 
 export { WORLD };
 const OLD_SAVE = 'itmo-apple-orchard-v1';
@@ -173,6 +175,7 @@ const treeYield = (state,variety,orchard) => {
 };
 const regrowthTime = (state, tree) => {
   return VARIETIES[tree.variety].regrowth * (state.upgrades.includes('roots') ? orchardBalance.timeMultiplier.fenced : 1)
+    * (state.upgrades.includes('canopyCare') ? LATE_UPGRADE_BALANCE.canopyTime : 1)
     / growthRate(orchardById(state, tree.orchardId), tree) / (state.trade.orchardPerks[tree.orchardId]?.mulch ? orchardBalance.timeMultiplier.mulchRate : 1);
 };
 const flowerDuration = state => BALANCE.flowerDuration + (state.upgrades.includes('flower') ? FLOWER_BALANCE.upgradeDurationMs : 0);
@@ -394,6 +397,7 @@ function pick(state, tree, amount) {
   const taken = Math.min(amount, tree.fruit);
   tree.fruit -= taken;
   if (taken) {
+    trackForecast(state,'harvested',taken,VARIETIES[tree.variety].good ?? ({berry:'berries',wheat:'wheat'}[tree.variety] ?? 'apples'),tree.orchardId);
     tree.pulse = { at: state.time, id: state.nextId++ };
     rememberProduction(state, VARIETIES[tree.variety].good ?? ({berry:'berries',wheat:'wheat'}[tree.variety] ?? 'apples'));
   }
@@ -585,21 +589,17 @@ const actions = {
     return true;
   },
   assignCrew(state, { ids, place, role, name }) {
-    const plan = crewAssignmentPlan(state, { ids, place, role, name });
-    if (!plan.rows.length) return false;
-    let assigned = 0, pending = 0, unchanged = 0;
-    for (const { member, worker, status } of plan.rows) {
-      if (status === 'unchanged') { unchanged++; continue; }
-      if (status === 'skip') continue;
-      if (status === 'pending') {
-        worker.pendingAssignment = { ...member };
-        pending++;
-      } else if (applyPresetAssignment(state,member)) assigned++;
-    }
-    if (plan.favorites) state.favorites = plan.favorites;
-    notice(state, [`Назначено ${assigned}`, pending && `После текущей работы ${pending}`,
-      unchanged && `Уже на месте ${unchanged}`, plan.rows.length > assigned + pending + unchanged && `Пропущено ${plan.rows.length-assigned-pending-unchanged}`].filter(Boolean).join(' · '), 'group');
-    return true;
+    return commitCrewAssignments(state,crewAssignmentPlan(state,{ids,place,role,name}));
+  },
+  applyEstatePlan(state, { key, at, members }) {
+    if (!estateModelOnline(state) || key !== estatePlanKey(state) || !Number.isFinite(at)
+      || at > state.time || state.time - at > ESTATE_MODEL.planLifetimeMs
+      || !Array.isArray(members) || !members.length || members.length > state.workers.length
+      || !members.every(member => member && ['id','place','role'].every(field => typeof member[field] === 'string'))
+      || new Set(members.map(member => member.id)).size !== members.length) return false;
+    const plan = crewAssignmentPlan(state,{members});
+    if (plan.rows.some(({worker,status}) => status === 'skip' || !estateWorkerMovable(worker))) return false;
+    return commitCrewAssignments(state,plan);
   },
   recruit(state, { orchardId = START_ORCHARD }) {
     const price = hirePrice(state);
@@ -730,6 +730,11 @@ const actions = {
         if (!isFieldCrop(tree.variety) && !tree.fruit && tree.readyAt !== null) tree.readyAt = state.time + Math.max(0, tree.readyAt - state.time) * orchardBalance.timeMultiplier.fenced;
       }
     }
+    if (id==='canopyCare' || id==='irrigationRows') for (const tree of state.trees) {
+      if (isFieldCrop(tree.variety)===(id==='irrigationRows') && !tree.fruit && tree.readyAt>state.time) {
+        tree.readyAt=state.time+(tree.readyAt-state.time)*LATE_UPGRADE_BALANCE[id==='canopyCare'?'canopyTime':'fieldTime'];
+      }
+    }
     if (id === 'flower' && flowerActive(state)) state.boostUntil += FLOWER_BALANCE.upgradeDurationMs;
     if (id === 'longShift') {
       for (const worker of state.workers) worker.stamina += workerBalance.longShiftStamina;
@@ -760,18 +765,46 @@ const actions = {
   },
 };
 
-export function crewAssignmentPlan(state, { ids, place, role, name }) {
+export const estateModelOnline = state => hasResearch(state,'estateModel')
+  && robotCenters(state).some(site => centerStatus(state,site) === 'online');
+
+export const estateWorkerMovable = worker => worker && !(worker.retirePending || worker.train || worker.pairing
+  || worker.expeditionId || worker.pendingAssignment || worker.stayAt);
+
+export function estatePlanKey(state) {
+  const place = ({id,x,y}) => [id,x,y];
+  return JSON.stringify([
+    state.workers.map(worker => [worker.id,workerWorkplace(worker),worker.workRole,worker.pendingAssignment,
+      worker.stayAt,worker.retirePending,worker.train?.siteId,worker.pairing,worker.expeditionId,worker.stats,workerPerks(worker)]),
+    state.orchards.map(({id,basket,sprinklers,yard,rows,rootstock}) => [id,basket.x,basket.y,sprinklers.map(place),yard,rows,rootstock]),
+    state.trees.map(({id,x,y,variety}) => [id,x,y,variety]),
+    state.industry.workshops.map(shop => [...place(shop),shop.recipe,shop.level,shop.electric,shop.automatic,shop.improvements]),
+    [state.industry.mines,state.industry.tractors,state.industry.houses,state.industry.warehouses,
+      state.industry.truckStops,state.industry.riverPorts,researchSites(state)].map(sites => (sites ?? []).map(place)),
+    state.trade.stalls.map(stall => [...place(stall),stall.open,stall.levels]),
+    state.industry.roads,state.industry.priority,state.industry.paused,state.industry.reserves,
+    Object.entries(state.contracts?.active ?? {}).map(([id,contract]) => [id,contract.serial]),
+    state.research?.active,state.research?.active ? (state.research.progress?.[state.research.active]?.points??0)>=researchQuote(state.research.active).points : false,
+    state.research?.projects,state.upgrades,state.favorites,state.robotics?.units.map(unit => unit.id),
+  ]);
+}
+
+export function crewAssignmentPlan(state, { ids, place, role, name, members: custom }) {
   const saved = state.crews?.find(crew => crew.name === name);
-  const members = saved?.members ?? (Array.isArray(ids) ? [...new Set(ids)].map(id => ({ id, place, role })) : []);
+  const members = custom ?? saved?.members ?? (Array.isArray(ids) ? [...new Set(ids)].map(id => ({ id, place, role })) : []);
   const places = new Map(workplaces(state).map(target => [target.id, target]));
   const workers = new Map(state.workers.map(worker => [worker.id, worker]));
   const busy = new Set([...state.jobs.flatMap(job => job.workers),
-    ...state.industry.workshops.map(site => site.batch?.workerId), ...state.industry.tractors.map(site => site.trip?.driverId)]);
+    ...state.industry.workshops.flatMap(site => [site.batch?.workerId,site.sideBatch?.workerId]),
+    ...state.industry.tractors.map(site => site.trip?.driverId)]);
   const occupied = new Map(state.workers.filter(worker => worker.siteId).map(worker => [worker.siteId,worker.id]));
+  for (const worker of state.workers) if (worker.pendingAssignment?.place && !occupied.has(worker.pendingAssignment.place)) {
+    occupied.set(worker.pendingAssignment.place,worker.id);
+  }
   const rows = members.map(member => {
     const worker = workers.get(member.id);
     const target = places.get(member.place);
-    const single = ['tractor','lab','generator'].includes(target?.kind);
+    const single = ['tractor','lab','generator'].includes(target?.kind) || custom && target?.kind === 'fieldLab';
     if (!worker || worker.retirePending || !target?.roles.includes(member.role)
       || single && occupied.has(target.id) && occupied.get(target.id) !== worker.id) return { member, worker, target, status:'skip' };
     if (single) occupied.set(target.id, worker.id);
@@ -785,6 +818,23 @@ export function crewAssignmentPlan(state, { ids, place, role, name }) {
   return { rows, favorites };
 }
 
+function commitCrewAssignments(state,plan) {
+  if (!plan.rows.length) return false;
+  let assigned = 0, pending = 0, unchanged = 0;
+  for (const {member,worker,status} of plan.rows) {
+    if (status === 'unchanged') { unchanged++; continue; }
+    if (status === 'skip') continue;
+    if (status === 'pending') {
+      worker.pendingAssignment = { ...member };
+      pending++;
+    } else if (applyPresetAssignment(state,member)) assigned++;
+  }
+  if (plan.favorites) state.favorites = plan.favorites;
+  notice(state,[`Назначено ${assigned}`,pending && `После текущей работы ${pending}`,
+    unchanged && `Уже на месте ${unchanged}`,plan.rows.length > assigned + pending + unchanged && `Пропущено ${plan.rows.length-assigned-pending-unchanged}`].filter(Boolean).join(' · '),'group');
+  return true;
+}
+
 function applyPresetAssignment(state,member) {
   const worker = state.workers.find(item => item.id === member.id);
   const target = workplaces(state).find(item => item.id === member.place);
@@ -796,10 +846,21 @@ function applyPresetAssignment(state,member) {
   return true;
 }
 
+function cloneGameState(state) {
+  const next = structuredClone({
+    ...state,
+    workers:state.workers.map(({records,...worker}) => worker),
+  });
+  for (const [index,worker] of state.workers.entries()) {
+    if (Object.hasOwn(worker,'records')) next.workers[index].records = copyWorkerRecords(worker.records);
+  }
+  return next;
+}
+
 export function act(state, action, fields = {}) {
   const handlers = [actions, tradeActions, industryActions, scientistActions, researchActions, developmentActions, expeditionActions, robotActions, contractActions, retrofitActions].find(group => Object.hasOwn(group, action));
   if (!handlers) return state;
-  const next = structuredClone(state);
+  const next = cloneGameState(state);
   const accepted = handlers[action](next, fields, { plots: constructionPlots(next), gardenBounds:id => plotBounds(next,id) });
   return accepted ? next : state;
 }
@@ -1307,10 +1368,29 @@ function assignJobs(state, seconds) {
 
 }
 
-export function advance(state, elapsed) {
-  if (elapsed <= 0) return state;
-  if (!state.trees.length && !state.jobs.length && !state.workers.length && !state.boostUntil && !state.flowerAt && !state.notice && !state.resourceReceipts?.length && !state.industry.unlocked && !state.trade.stalls.length && !state.lodge?.waiting.length) return state;
-  const next = structuredClone(state);
+function activeTick(state, elapsed) {
+  if (elapsed <= 0) return false;
+  if (!state.trees.length && !state.jobs.length && !state.workers.length && !state.boostUntil && !state.flowerAt && !state.notice && !state.resourceReceipts?.length && !state.industry.unlocked && !state.trade.stalls.length && !state.lodge?.waiting.length) return false;
+  return true;
+}
+
+export function advance(state, elapsed, now) {
+  if (!activeTick(state,elapsed)) return state;
+  return advanceOwned(cloneGameState(state),state,elapsed,now);
+}
+
+// A simulation that owns its state (e.g. a forecast) can avoid copying the
+// entire estate at every step. Exposed snapshots must use advance instead.
+export function advanceMutable(state,elapsed,now) {
+  if (!activeTick(state,elapsed)) return state;
+  const previous = {time:state.time,workers:state.workers.map(({id,x,y,stamina})=>({id,x,y,stamina})),
+    industry:{tractors:state.industry.tractors.map(({trip})=>({trip:trip && {driverId:trip.driverId}}))},
+    exploration:state.exploration?.sighting ? {sighting:{...state.exploration.sighting}} : state.exploration};
+  resetRenderPaths();
+  return advanceOwned(state,previous,elapsed,now);
+}
+
+function advanceOwned(next, state, elapsed, now) {
   next.time += elapsed;
   if (next.quote?.until <= next.time) next.quote = null;
   if (next.notice && next.time - next.notice.at >= 4100) next.notice = null;
@@ -1344,15 +1424,16 @@ export function advance(state, elapsed) {
   updateLoadingYards(next,(_state,_point,orchard) => orchard.yardPower >= .5);
   advanceIndustry(next, elapsed / 1000, deposit, (actor, target) => planGardenWalk(next, actor, target));
   advanceRobotics(next,elapsed / 1000,{plan:(actor,target) => planGardenWalk(next,actor,target),
-    deposit,water:tree => startCropGrowth(next,tree),harvest:(tree,amount) => pick(next,tree,amount)});
+    deposit,water:tree => startCropGrowth(next,tree),harvest:(tree,amount) => pick(next,tree,amount),
+    flower:id => collectFlower(next,id)});
   advanceContracts(next,riverDry(next));
   advanceExpeditions(next,(actor,target) => planGardenWalk(next,actor,target),random,tree => startCropGrowth(next,tree),elapsed / 1000,
     worker => speed(next,worker));
   advanceDevelopment(next, elapsed / 1000, (actor,target) => planGardenWalk(next,actor,target), () => generateWorker(next),
-    assignment => applyPresetAssignment(next,assignment), worker => staminaLimit(next,worker));
+    assignment => applyPresetAssignment(next,assignment), worker => staminaLimit(next,worker),now);
   const staminaBefore = new Map(state.workers.map(worker => [worker.id,worker.stamina]));
   for (const worker of next.workers) recordWork(next,worker,'stamina',(staminaBefore.get(worker.id) ?? worker.stamina) - worker.stamina);
-  recordEstateWalks(next, state);
+  if(!isForecast(next))recordEstateWalks(next, state);
   advanceDialogue(next, BALANCE.talkCooldown);
   earnLevels(next);
   if (next.flowerAt && next.time >= next.flowerAt) {

@@ -1,6 +1,6 @@
 {
   "name": "itmo-m3102-game",
-  "version": "0.10.1-hotfix.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test --test-isolation=none",
+    "build:engine": "node scripts/build-engine.mjs",
     "release": "npm run terrain && npm run build && node scripts/standalone.mjs",
     "terrain": "node scripts/terrain.mjs"
   },

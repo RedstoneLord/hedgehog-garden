@@ -10,9 +10,13 @@ function checksum(text) {
 
 export function encodeSave(state) {
   const bytes = new TextEncoder().encode(JSON.stringify(state));
-  const chunks = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) chunks.push(String.fromCharCode(...bytes.subarray(offset,offset + 8192)));
-  const body = btoa(chunks.join(''));
+  let body;
+  if (typeof bytes.toBase64 === 'function') body = bytes.toBase64();
+  else {
+    const chunks = [];
+    for (let offset = 0; offset < bytes.length; offset += 8192) chunks.push(String.fromCharCode.apply(null,bytes.subarray(offset,offset + 8192)));
+    body = btoa(chunks.join(''));
+  }
   return JSON.stringify({ format, body, check:checksum(body) });
 }
 
@@ -21,7 +25,13 @@ export function decodeSave(raw) {
   const data = JSON.parse(raw);
   if (data?.format === undefined) return data;
   if (data.format !== format || typeof data.body !== 'string' || data.check !== checksum(data.body)) return null;
-  const bytes = Uint8Array.from(atob(data.body),letter => letter.charCodeAt(0));
+  let bytes;
+  if (typeof Uint8Array.fromBase64 === 'function') bytes = Uint8Array.fromBase64(data.body);
+  else {
+    const binary = atob(data.body);
+    bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  }
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
 }
 

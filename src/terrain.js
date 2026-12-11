@@ -1,3 +1,4 @@
+import { nativeEngine, nativePoint } from './native-engine.js';
 import { WORLD, OLD_MAP_OFFSET, RIVER_CHANNEL, TRADE_ROADS, TRADE_ENTRANCES, FOREST_CLEARING } from './config.js';
 export const PIXEL = 6;
 export const TERRAIN_SIZE = { width: WORLD.width / PIXEL, height: WORLD.height / PIXEL };
@@ -68,6 +69,7 @@ const terrainCache = new Uint8Array(TERRAIN_SIZE.width * TERRAIN_SIZE.height);
 
 export function terrainKind(point) {
   if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return 'ground';
+  if (nativeEngine && nativePoint(point)) return terrainNames[nativeEngine.terrain_kind(point.x,point.y)];
   const col = Math.floor(point.x / PIXEL);
   const row = Math.floor(point.y / PIXEL);
   const x = col - WORLD.x / PIXEL;
@@ -83,10 +85,12 @@ export function terrainKind(point) {
 }
 
 export function riverDistance(point) {
+  if (nativeEngine && nativePoint(point)) return nativeEngine.river_distance(point.x,point.y);
   return nearby(point.x, point.y, waterSegments, 6000);
 }
 
 export function roadDistance(point) {
+  if (nativeEngine && nativePoint(point)) return nativeEngine.road_distance(point.x,point.y);
   return nearby(point.x, point.y, roadSegments, 6000);
 }
 

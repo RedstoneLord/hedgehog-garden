@@ -7,6 +7,16 @@ const bucketTime = 15_000;
 const hour = 3_600_000;
 export const mealWorkMetrics = ['picked','delivered','crafted','served','mined','watered','research','repairs'];
 
+// Older buckets are read-only. Only the lifetime totals and the newest
+// bucket are ever updated by recordWork, so snapshots can share older data.
+export function copyWorkerRecords(history) {
+  if (!history || !Array.isArray(history.recent)) return history;
+  const recent = history.recent.slice();
+  const last = recent.at(-1);
+  if (last) recent[recent.length - 1] = { ...last, values:{...last.values} };
+  return { ...history, lifetime:{...history.lifetime}, recent };
+}
+
 export function recordWork(state, worker, metric, amount) {
   if (!worker || !(amount > 0)) return;
   if (worker.mealWork && worker.sleepUntil === null && worker.mealUntil > state.time && mealWorkMetrics.includes(metric)) {
